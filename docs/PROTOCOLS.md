@@ -206,6 +206,8 @@ Every experiment must record:
   "skipped": 28,
   "failed": 3,
   "skip_rate": 0.0445,
+  "failure_rate": 0.0048,
+  "unprocessed_rate": 0.0493,
   "status": "valid",
   "skipped_samples": ["video_001", "video_042", ...],
   "failed_samples": ["video_133"],
@@ -216,8 +218,11 @@ Every experiment must record:
 ```
 
 **Validity Criteria**:
-- `skip_rate ≤ 0.05` (5%): Experiment marked `valid`
-- `skip_rate > 0.05`: Experiment marked `invalid`, excluded from main results
+- `unprocessed_rate = (skipped + failed) / total ≤ 0.05` (5%): Experiment marked `valid`
+- `unprocessed_rate > 0.05`: Experiment marked `invalid`, excluded from main results
+
+Failed samples leave the WER statistics exactly like skipped ones, and failures are
+often model-specific (OOM, kernel support), so they count toward the same 5% budget.
 
 **Sample Manifest**: All models must evaluate on the **same set of valid samples** for fair comparison.
 
@@ -299,6 +304,8 @@ Every reported result must include:
     "skipped": 28,
     "failed": 3,
     "skip_rate": 0.0445,
+    "failure_rate": 0.0048,
+    "unprocessed_rate": 0.0493,
     "status": "valid"
   },
   "performance": {
@@ -362,7 +369,7 @@ Before submitting results, verify:
 - [ ] Preprocessing settings match unified protocol (if using unified)
 - [ ] Decoder settings reported
 - [ ] Sample statistics included (total/success/skip/fail)
-- [ ] Skip rate ≤ 5% (or experiment marked invalid)
+- [ ] Unprocessed rate (skip + fail) ≤ 5% (or experiment marked invalid)
 - [ ] Same sample manifest used across models
 - [ ] No protocol mixing in comparison tables
 - [ ] Code version (git commit) recorded

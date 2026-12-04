@@ -129,6 +129,22 @@ class ProtocolChecker:
                 "for reproducibility"
             )
 
+    @staticmethod
+    def _unprocessed_rate(result: Dict[str, Any]):
+        """从结果字典中取未处理率(跳过 + 失败占比)。
+
+        优先使用 ``unprocessed_rate`` 字段;缺失时用 ``skip_rate`` 与
+        ``failure_rate`` 相加,兼容只记录跳过率的旧结果文件。
+
+        Returns:
+            float: 未处理率;结果中没有任何样本统计时返回 None。
+        """
+        if result.get('unprocessed_rate') is not None:
+            return result['unprocessed_rate']
+        if 'skip_rate' not in result and 'failure_rate' not in result:
+            return None
+        return (result.get('skip_rate') or 0.0) + (result.get('failure_rate') or 0.0)
+
     def check_result(self, result_path: str) -> Tuple[bool, List[str], List[str]]:
         """检查结果文件的协议合规性。
 
@@ -155,13 +171,15 @@ class ProtocolChecker:
                 self.issues.append(f"Missing required field: {field}")
 
         # 2. 检查样本统计
-        if 'total_samples' in result and 'skip_rate' in result:
-            skip_rate = result['skip_rate']
-            if skip_rate > 0.05:
+        # 未处理率 = 跳过 + 失败:二者都让样本退出 WER 统计,合并判定
+        unprocessed_rate = self._unprocessed_rate(result)
+        if unprocessed_rate is not None:
+            if unprocessed_rate > 0.05:
                 status = result.get('status', 'unknown')
                 if status != 'invalid':
                     self.issues.append(
-                        f"skip_rate ({skip_rate:.2%}) > 5% but status is not 'invalid'"
+                        f"unprocessed rate (skip+fail = {unprocessed_rate:.2%}) "
+                        f"> 5% but status is not 'invalid'"
                     )
         else:
             self.warnings.append(

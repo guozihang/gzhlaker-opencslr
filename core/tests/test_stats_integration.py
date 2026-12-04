@@ -303,7 +303,10 @@ def test_seq_eval_records_skipped_batches():
 
 
 def test_seq_eval_records_failed_batches():
-    """batch 前向失败且允许跳过时,该 batch 样本记为 failed,其余样本继续评估。"""
+    """batch 前向失败且允许跳过时,该 batch 样本记为 failed,其余样本继续评估。
+
+    失败样本同样退出 WER 统计,因此 50% 失败率应使实验判为 invalid。
+    """
     work_dir = tempfile.mkdtemp(prefix="opencslr_stats_") + os.sep
     try:
         cfg = _FakeCfg(work_dir, max_eval_frames=None, skip_failed_eval_batches=True)
@@ -316,9 +319,33 @@ def test_seq_eval_records_failed_batches():
         assert stats.num_successful == 2, stats.num_successful
         assert stats.errors and stats.errors[0].error_type == "RuntimeError", stats.errors
         assert stats.num_successful + stats.num_failed == 4
+        assert stats.skip_rate == 0.0 and stats.failure_rate == 0.5
+        assert stats.unprocessed_rate == 0.5, stats.unprocessed_rate
+        assert stats.status == "invalid", stats.status
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
-    print("[OK] seq_eval records failed batches and continues")
+    print("[OK] seq_eval records failed batches, continues, and flags invalid experiments")
+
+
+def test_sample_statistics_combines_skip_and_failure():
+    """跳过与失败合并计入未处理率:各自未超标但合计超标时同样判 invalid。"""
+    stats = SampleStatistics(total_samples=100, experiment_name="unit")
+    for index in range(2):
+        stats.record_skip(f"skip_{index}", reason="file_not_found")
+        stats.record_failure(f"fail_{index}", RuntimeError("synthetic failure"))
+
+    assert stats.skip_rate == 0.02 and stats.failure_rate == 0.02
+    assert stats.unprocessed_rate == 0.04, stats.unprocessed_rate
+    assert stats.status == "valid", stats.status
+
+    stats.record_skip("skip_2", reason="file_not_found")
+    stats.record_failure("fail_2", RuntimeError("synthetic failure"))
+
+    assert stats.skip_rate == 0.03 and stats.failure_rate == 0.03
+    assert stats.unprocessed_rate == 0.06, stats.unprocessed_rate
+    assert stats.status == "invalid", stats.status
+    assert stats.get_summary()["unprocessed_rate"] == 0.06, stats.get_summary()
+    print("[OK] skip and failure rates both feed the unprocessed rate")
 
 
 def main():
@@ -335,6 +362,7 @@ def main():
         test_seq_eval_records_successes_and_results()
         test_seq_eval_records_skipped_batches()
         test_seq_eval_records_failed_batches()
+        test_sample_statistics_combines_skip_and_failure()
     finally:
         EvaluationManager.evaluate = original_evaluate
     print("\nAll stats integration tests passed.")

@@ -10,6 +10,7 @@ import importlib
 import numpy as np
 
 from .argument_manager import ArgumentManager
+from .device_manager import DeviceManager
 from .log_manager import LogManager
 
 class DatasetManager:
@@ -39,6 +40,19 @@ class DatasetManager:
             [ True , False , False , False ]
         ))
         arg.model_args [ 'num_classes' ] = len ( cls.GLOSS_DICT ) + 1
+
+        # GPU 增强在 collate 之后由 CUDAPrefetcher 执行,只有 CUDA 设备 + gpu_prefetch
+        # 同时成立才真正生效(见 DataloaderManager.get_iterator)。在此收敛判定,否则
+        # 数据集会按 GPU 路径精简 transform,而实际无人做裁剪/翻转/归一化。
+        if arg.feeder_args.get("gpu_augment"):
+            enabled = bool(getattr(arg, "gpu_prefetch", False)
+                           and DeviceManager.output_device.type == "cuda")
+            if not enabled:
+                LogManager.info(
+                    "gpu_augment is set but gpu_prefetch/device do not allow GPU "
+                    "augmentation; falling back to CPU augmentation."
+                )
+            arg.feeder_args["gpu_augment"] = enabled
 
         for idx , (mode , train_flag) in enumerate ( cls.DATASET_LIST ) :
             dataset_arg = arg.feeder_args

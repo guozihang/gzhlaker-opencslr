@@ -11,7 +11,6 @@ os.environ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
 import faulthandler
 
 faulthandler.enable()
-import sys
 from pathlib import Path
 import torch
 import torch.distributed as dist
@@ -38,7 +37,7 @@ def _sample_ids(batch_info):
 
 
 def _save_sample_statistics(stats, work_dir, mode):
-    """保存样本统计并在跳过率超阈值时告警。
+    """保存样本统计并在未处理率(跳过 + 失败)超阈值时告警。
 
     写入 work_dir/sample_statistics_{mode}.json(dev/test 各一份,互不覆盖)。
 
@@ -61,8 +60,11 @@ def _save_sample_statistics(stats, work_dir, mode):
     stats.print_summary()
     if not stats.is_valid:
         LogManager.info(
-            "WARNING: {} skip rate {:.2f}% exceeds 5% threshold, "
-            "experiment marked INVALID ({})".format(mode, stats.skip_rate * 100, path)
+            "WARNING: {} unprocessed rate {:.2f}% (skip {:.2f}% + fail {:.2f}%) "
+            "exceeds 5% threshold, experiment marked INVALID ({})".format(
+                mode, stats.unprocessed_rate * 100,
+                stats.skip_rate * 100, stats.failure_rate * 100, path
+            )
         )
     return path
 
@@ -101,6 +103,7 @@ def seq_train(loader, model, optimizer, scheduler, device, epoch_idx, loss_weigh
     model.train()
     loss_value = []
     total_loss_dict = {}    # dict of all types of loss
+    loss_batches = 0        # 上次打印以来累积的 batch 数
     clr = [group['lr'] for group in optimizer.param_groups]
     scaler = GradScaler()
     registered = DataloaderManager.DATALOADER.get("train")
@@ -131,13 +134,15 @@ def seq_train(loader, model, optimizer, scheduler, device, epoch_idx, loss_weigh
         loss_value.append(loss.item())
         for item, value in loss_dict.items():
             total_loss_dict[item] = total_loss_dict.get(item, 0) + value
+        loss_batches += 1
         if batch_idx % 200 == 0:
             LogManager.info(
                 '\tEpoch: {}, Batch({}/{}) done. Loss: {:.8f}  lr:{:.6f}'
                     .format(epoch_idx, batch_idx, len(loader), loss.item(), clr[0]))
             for item, value in total_loss_dict.items():
-                LogManager.info(f'\t Mean {item} loss: {value/200:.5f}')
+                LogManager.info(f'\t Mean {item} loss: {value/loss_batches:.5f}')
             total_loss_dict = {}
+            loss_batches = 0
         del ret_dict
         del loss
     scheduler.step()
@@ -145,7 +150,7 @@ def seq_train(loader, model, optimizer, scheduler, device, epoch_idx, loss_weigh
         LogManager.info('\tMean training loss: {:.10f}.'.format(np.mean(loss_value)))
     return loss_value
 
-def seq_eval(cfg, loader, model, device, mode, epoch, work_dir):
+def seq_eval(cfg, loader, model, device, mode, epoch, work_dir, authoritative=True):
     """执行一个 epoch 的评估。
 
     遍历验证集或测试集,收集模型识别结果并写入假设文件,然后调用
@@ -160,6 +165,8 @@ def seq_eval(cfg, loader, model, device, mode, epoch, work_dir):
         mode: 评估模式,通常为 "dev" 或 "test",用于日志和输出文件命名。
         epoch: 当前 epoch 索引,用于日志和结果目录。
         work_dir: 工作目录,用于保存输出假设文件和评估结果。
+        authoritative: 是否允许写权威结果文件(仅 test 分割);
+            训练中应只在刷新 best 的 epoch 传 True,保证结果与留存权重一致。
 
     Returns:
         float: WER(词错误率)百分比,如 25.43 表示 25.43%。
@@ -239,9 +246,14 @@ def seq_eval(cfg, loader, model, device, mode, epoch, work_dir):
         ret = "Percent Total Error       =  100.00%   (ERROR)"
     wer = float(ret.split("=")[1].split("%")[0])
     LogManager.info("Epoch {}, {} {}".format(epoch, mode, ret))
+    if "(ALIGN FAILED)" in ret or "(ERROR)" in ret:
+        # 评估未产出真实 WER(哨兵值 100.00),落盘会污染结果文件与后续聚合
+        LogManager.error("{} evaluation produced no valid WER, result not saved.".format(mode))
+        return wer
     try:
         result_path = EvaluationManager.save_evaluation_results(
-            wer=wer, stats=stats, config=cfg, work_dir=work_dir, split=mode)
+            wer=wer, stats=stats, config=cfg, work_dir=work_dir, split=mode,
+            authoritative=authoritative)
         if result_path is not None:
             LogManager.info(f"Saved evaluation result to {result_path}")
     except Exception as e:

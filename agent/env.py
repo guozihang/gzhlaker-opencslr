@@ -149,6 +149,9 @@ class OpenCSLREnv:
                     "wer": experiment_result.get("wer"),
                     "total_samples": experiment_result.get("total_samples"),
                     "skip_rate": experiment_result.get("skip_rate"),
+                    "failure_rate": experiment_result.get("failure_rate"),
+                    "unprocessed_rate": experiment_result.get("unprocessed_rate"),
+                    "status": experiment_result.get("status"),
                 })
 
         # 读取样本统计

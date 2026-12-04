@@ -189,6 +189,8 @@ class ExperimentManager:
                         epoch,
                         cls.arg.work_dir
                     )
+                    # 只有刷新 best 的 epoch 才写权威 test 结果,
+                    # 保证 experiment_result.json 对应留存的 _best_model.pt
                     test_wer = seq_eval(
                         cls.arg,
                         DataloaderManager.DATALOADER['test'],
@@ -196,7 +198,8 @@ class ExperimentManager:
                         cls.device,
                         'test',
                         epoch,
-                        cls.arg.work_dir
+                        cls.arg.work_dir,
+                        authoritative=dev_wer < best_dev
                     )
                     LogManager.info({"Dev": dev_wer})
                     LogManager.info({"Test": test_wer})

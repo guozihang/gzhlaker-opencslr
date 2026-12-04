@@ -183,7 +183,7 @@ Preserves original paper settings for models with specialized preprocessing or d
 
 1. **Single-seed policy**: All experiments use a single fixed seed for deterministic reproduction. Results are **not** intended for statistical significance testing or confidence intervals.
 
-2. **Sample validity tracking**: Each experiment records total samples, successful predictions, skipped samples (missing data), and failures. Experiments with >5% skipped samples are marked `invalid`.
+2. **Sample validity tracking**: Each experiment records total samples, successful predictions, skipped samples (missing data), and failures. Experiments with >5% unprocessed samples (skipped + failed) are marked `invalid`.
 
 3. **Result labeling**: All reported results must clearly indicate which protocol was used. **Never mix protocols** in the same table or comparison.
 
@@ -374,13 +374,15 @@ All experiments generate a **sample statistics report**:
   "skipped": 28,
   "failed": 3,
   "skip_rate": 0.044,
+  "failure_rate": 0.005,
+  "unprocessed_rate": 0.049,
   "status": "valid",
   "failed_samples": ["video_001.mp4", "video_042.mp4", "video_133.mp4"],
   "error_details": [...]
 }
 ```
 
-Experiments with >5% skip rate are automatically marked `invalid`.
+Experiments with >5% unprocessed rate (skipped + failed) are automatically marked `invalid`.
 
 ### Accelerated Data Loading
 

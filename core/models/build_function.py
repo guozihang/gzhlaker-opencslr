@@ -59,7 +59,6 @@ def build_tlp(args, gloss_dict, loss_weights):
         ]),
         decoder=Decoder(args, gloss_dict)
     )
-    return model
 
 
 @register_model('sen')
@@ -125,7 +124,6 @@ def build_vac(args, gloss_dict, loss_weights):
         ]),
         decoder=Decoder(args, gloss_dict)
     )
-    return model
 
 
 @register_model('slowfast')

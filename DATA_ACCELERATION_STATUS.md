@@ -66,7 +66,7 @@ feeder_args:
 `EXECUTION_PLAN.md §1.1` 的三个集成点已落地：
 
 - `core/pipline/single.py`：`seq_eval` 用 `SampleStatistics` 记录成功 / 跳过（`frames_exceeded`）/ 失败样本，
-  落盘 `sample_statistics_{dev,test}.json`，跳过率 >5% 时告警；返回值仍为 float WER，调用方无需改动。
+  落盘 `sample_statistics_{dev,test}.json`，未处理率（跳过 + 失败）>5% 时告警；返回值仍为 float WER，调用方无需改动。
 - `core/manager/dataloader_manager.py`：`_worker_init` 在限制线程数之外调用 `utils.seed_utils.seed_worker`，
   固定 `random_seed` 时多 worker 的数据增强可复现。
 - `core/manager/evaluation_manager.py`：新增 `save_evaluation_results()`，写

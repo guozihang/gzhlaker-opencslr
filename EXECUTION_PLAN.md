@@ -13,7 +13,7 @@
 
 | 文件 | 实现 |
 |------|------|
-| `core/pipline/single.py` | `seq_eval` 用 `SampleStatistics` 记录成功/跳过（`frames_exceeded`）/失败样本，落盘 `sample_statistics_{dev,test}.json`（dev/test 互不覆盖），跳过率 >5% 时告警；返回值仍是 float WER，`ExperimentManager` 无需改动 |
+| `core/pipline/single.py` | `seq_eval` 用 `SampleStatistics` 记录成功/跳过（`frames_exceeded`）/失败样本，落盘 `sample_statistics_{dev,test}.json`（dev/test 互不覆盖），未处理率（跳过 + 失败）>5% 时告警；返回值仍是 float WER，`ExperimentManager` 无需改动 |
 | `core/manager/dataloader_manager.py` | `_worker_init` 在限制线程数之外调用 `utils.seed_utils.seed_worker`，固定 `random_seed` 时 worker 内增强可复现 |
 | `core/manager/evaluation_manager.py` | 新增 `save_evaluation_results()`，由 `seq_eval` 调用写出 `experiment_result_{dev,test}.json`（test 同时使用权威名 `experiment_result.json`）；保存失败只记日志，不影响训练 |
 

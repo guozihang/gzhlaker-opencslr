@@ -45,6 +45,8 @@ class ExperimentResult:
     skipped_samples: Optional[int] = None
     failed_samples: Optional[int] = None
     skip_rate: Optional[float] = None
+    failure_rate: Optional[float] = None
+    unprocessed_rate: Optional[float] = None  # (skipped + failed) / total
     status: Optional[str] = None  # 'valid' or 'invalid'
 
     # 效率指标

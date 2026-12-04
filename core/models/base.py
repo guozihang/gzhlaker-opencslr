@@ -97,6 +97,9 @@ class SignLanguageModel(nn.Module):
         self.spatial_module_container(data)
         self.temporal_module_container(data)
         self.loss_module_container(data)
+        if self.training:
+            # 训练不使用识别结果:beam search 解码单批耗时可达前向的数成,直接跳过
+            return data
         output = self.decoder(data)
         if not isinstance(output, dict):
             raise TypeError(
