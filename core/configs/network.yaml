@@ -46,6 +46,18 @@ tlp:
     Cu: 0.001
     Cp: 0.001
 
+sen:
+  model: sen
+  decode_mode: beam
+  model_args:
+    num_classes: 1296
+    c2d_type: resnet18
+    conv_type: 2
+    kernel_size: ['K5', 'P2', 'K5', 'P2']
+    use_bn: 1
+  loss_weights:
+    <<: *common_ctc_loss
+
 vac:
   model: vac
   decode_mode: beam

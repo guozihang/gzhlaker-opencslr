@@ -289,6 +289,12 @@ class ArgumentManager:
             raise TypeError("dataset config must be a mapping")
         cls.ARGS.dataset_info = cls._deep_merge(cls.ARGS.dataset_info, dataset_info)
 
+        # 权重、CTM 与评估报告都按 "work_dir + 文件名" 字符串拼接(如
+        # "{}_best_model.pt"),统一在此补上结尾分隔符,否则不写结尾斜杠的
+        # --work-dir 会把产物全部落到 work_dir 同级目录。
+        work_dir = os.fspath(cls.ARGS.work_dir)
+        cls.ARGS.work_dir = work_dir if work_dir.endswith(os.sep) else work_dir + os.sep
+
     @staticmethod
     def _deep_merge(base, override):
         """递归合并字典；嵌套字典逐层合并，其它值由 override 替换。"""

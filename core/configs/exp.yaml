@@ -80,6 +80,13 @@ tlp:
   work_dir: ./work_dir/tlp/
   device: 0
 
+sen:
+  <<: *common_experiment
+  network: sen
+  dataset: phoenix2014
+  work_dir: ./work_dir/sen/
+  device: 0
+
 vac:
   <<: *common_experiment
   network: vac

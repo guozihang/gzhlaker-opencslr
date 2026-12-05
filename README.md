@@ -158,7 +158,7 @@ Results are written to `work_dir`:
 
 1. **Single-seed policy**: 所有实验使用单个固定种子做确定性复现，结果**不用于**统计显著性检验或置信区间估计。
 
-2. **Sample validity tracking**: 每次评估记录总样本数、成功数、跳过数（数据缺失等）与失败数。跳过率超过 5% 的实验被标记为 `invalid`——否则 WER 会因为少算了一批难样本而虚高。
+2. **Sample validity tracking**: 每次评估记录总样本数、成功数、跳过数（数据缺失等）与失败数。未处理率（跳过 + 失败）超过 5% 的实验被标记为 `invalid`——否则 WER 会因为少算了一批难样本而虚高。
 
 3. **Result labeling**: 结果表中必须注明网络配置与解码设置，**不要**在同一张表里混用不同设置的结果。
 
@@ -422,13 +422,15 @@ All experiments generate a **sample statistics report**:
   "skipped": 28,
   "failed": 3,
   "skip_rate": 0.044,
+  "failure_rate": 0.005,
+  "unprocessed_rate": 0.049,
   "status": "valid",
   "failed_samples": ["video_001.mp4", "video_042.mp4", "video_133.mp4"],
   "error_details": [...]
 }
 ```
 
-Experiments with >5% skip rate are automatically marked `invalid`.
+Experiments with >5% unprocessed rate (skipped + failed) are automatically marked `invalid`.
 
 ### Accelerated Data Loading
 

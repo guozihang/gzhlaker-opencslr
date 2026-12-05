@@ -119,7 +119,7 @@ class SenStructureTests(unittest.TestCase):
         tree = ast.parse(self.sen_source)
         func = next(node for node in ast.walk(tree)
                     if isinstance(node, ast.FunctionDef) and node.name == "_build_temporal")
-        body = ast.unparse(func)
+        body = ast.get_source_segment(self.sen_source, func)
         self.assertIn("return sen_TemporalConv(args)", body)
         self.assertLess(body.index("sen_TemporalConv(args)"), body.index("TemporalConv1D(args)"),
                         "maxpool 分支要写在 liftpool 分支之前")
@@ -162,9 +162,10 @@ class SenStructureTests(unittest.TestCase):
         decoder = next(node for node in tree.body
                        if isinstance(node, ast.ClassDef) and node.name == "SENDecoder")
         guards = [node for node in ast.walk(decoder)
-                  if isinstance(node, ast.If) and "not self.training" in ast.unparse(node.test)]
+                  if isinstance(node, ast.If)
+                  and "not self.training" in (ast.get_source_segment(self.sen_source, node.test) or "")]
         self.assertTrue(guards, "解码必须被 `if not self.training` 包住")
-        guarded_body = ast.unparse(guards[0])
+        guarded_body = ast.get_source_segment(self.sen_source, guards[0])
         self.assertIn("self.decoder.decode", guarded_body)
         # 而且整段代码里只有这一处解码调用(没有漏在门控之外的第二处)
         calls = [node for node in ast.walk(decoder)

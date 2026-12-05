@@ -1,8 +1,8 @@
 # -*- encoding: utf-8 -*-
 """样本统计与错误记录工具。
 
-记录一次评估中每个样本的处理结果(成功 / 跳过 / 失败)。跳过率超过阈值时
-实验被判为 invalid,用于发现评估集里被静默丢掉的数据——否则 WER 会因为
+记录一次评估中每个样本的处理结果(成功 / 跳过 / 失败)。未处理率(跳过 + 失败)
+超过阈值时实验被判为 invalid,用于发现评估集里被静默丢掉的数据——否则 WER 会因为
 "少算了一批难样本"而虚高。
 """
 
@@ -12,8 +12,6 @@ from pathlib import Path
 from dataclasses import dataclass, asdict
 from datetime import datetime
 from typing import Any, Dict, List, Optional
-
-SKIP_RATE_THRESHOLD = 0.05
 
 
 @dataclass
@@ -34,8 +32,16 @@ class SampleError:
 class SampleStatistics:
     """样本统计跟踪器。
 
-    记录成功、跳过、失败的样本 ID,自动计算跳过率并判断实验是否有效。
+    记录实验中所有样本的处理状态：成功 / 跳过（数据缺失等）/ 失败（运行时错误）。
+
+    自动计算未处理率（跳过 + 失败）并判断实验是否有效（≤ 5%）。
+
+    Attributes:
+        VALIDATION_THRESHOLD: 未处理率阈值，超过则实验判为 invalid。
     """
+
+    #: 未处理率（跳过 + 失败）阈值，超过则实验判为 invalid。
+    VALIDATION_THRESHOLD = 0.05
 
     def __init__(self, total_samples: int, experiment_name: str = ""):
         """
@@ -103,9 +109,30 @@ class SampleStatistics:
         return self.num_skipped / self.total_samples
 
     @property
+    def failure_rate(self) -> float:
+        """失败率（失败样本数 / 总样本数）。"""
+        if self.total_samples == 0:
+            return 0.0
+        return self.num_failed / self.total_samples
+
+    @property
+    def unprocessed_rate(self) -> float:
+        """未处理率（(跳过 + 失败) / 总样本数）。
+
+        跳过与失败样本都不会进入 WER 统计，对指标可比性的影响相同；
+        失败还常与模型相关（显存、算子等），因此统一计入有效性判定。
+        """
+        if self.total_samples == 0:
+            return 0.0
+        return (self.num_skipped + self.num_failed) / self.total_samples
+
+    @property
     def is_valid(self) -> bool:
-        """跳过率未超过阈值时实验有效。"""
-        return self.skip_rate <= SKIP_RATE_THRESHOLD
+        """实验是否有效（unprocessed_rate ≤ 5%）。
+
+        跳过率或失败率任一超标都会使未处理率超标。
+        """
+        return self.unprocessed_rate <= self.VALIDATION_THRESHOLD
 
     @property
     def status(self) -> str:
@@ -120,6 +147,8 @@ class SampleStatistics:
             "skipped": self.num_skipped,
             "failed": self.num_failed,
             "skip_rate": round(self.skip_rate, 4),
+            "failure_rate": round(self.failure_rate, 4),
+            "unprocessed_rate": round(self.unprocessed_rate, 4),
             "status": self.status,
             "skip_reasons": {
                 reason: len(samples) for reason, samples in self.skip_reasons.items()
@@ -187,8 +216,11 @@ class SampleStatistics:
                 print(f"  - {reason}: {count}")
 
         if not self.is_valid:
-            print(f"\n⚠️  WARNING: Skip rate ({summary['skip_rate'] * 100:.2f}%) "
-                  f"exceeds {SKIP_RATE_THRESHOLD * 100:.0f}% threshold!")
+            print(f"\n⚠️  WARNING: Unprocessed rate "
+                  f"({summary['unprocessed_rate']*100:.2f}% = "
+                  f"skip {summary['skip_rate']*100:.2f}% + "
+                  f"fail {summary['failure_rate']*100:.2f}%) "
+                  f"exceeds {self.VALIDATION_THRESHOLD*100:.0f}% threshold!")
             print("    This experiment is marked INVALID.")
 
         print("=" * 60 + "\n")

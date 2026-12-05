@@ -217,8 +217,11 @@ class EvaluationManager:
 
         # 5. 输出报告:sum / rsum / pra(原 sgml 报告 pysclite 不支持,已移除)
         if output_dir is not None:
-            os.makedirs(prefix + output_dir, exist_ok=True)
-            outroot = os.path.join(prefix, output_dir, os.path.basename(out_ctm))
+            # 创建与 outroot 同一路径,避免 os.path.join 再补一层分隔符后
+            # 写到未创建的目录(prefix 不以 / 结尾时会分裂成两个目录)
+            result_dir = prefix + output_dir
+            os.makedirs(result_dir, exist_ok=True)
+            outroot = os.path.join(result_dir, os.path.basename(out_ctm))
         else:
             outroot = prefix + os.path.basename(out_ctm)
         with open(outroot + ".sys", "wb") as f:
@@ -231,12 +234,18 @@ class EvaluationManager:
         return "Percent Total Error       =  {:6.2f}%   (OpenCSLR)".format(wer)
 
     @classmethod
-    def save_evaluation_results(cls, wer, stats=None, config=None, work_dir="./", split="test"):
+    def save_evaluation_results(cls, wer, stats=None, config=None, work_dir="./", split="test",
+                                authoritative=True):
         """保存结构化的评估结果(供论文表格与多实验比较使用)。
 
         把 WER 与样本统计(SampleStatistics)整理成统一的 ExperimentResult,
-        写入 work_dir。test 分割写入 ``experiment_result.json``(单次实验的
-        权威结果),其它分割写入 ``experiment_result_{split}.json``。
+        写入 work_dir。每个分割都写入 ``experiment_result_{split}.json``;
+        test 分割在 authoritative=True 时额外写入权威结果
+        ``experiment_result.json``。
+
+        authoritative 用于保证权威结果与留存权重一致:训练按 dev 选 best 权重,
+        只有刷新 best 的那个 epoch 才应写权威文件,否则文件里的 WER 会来自
+        最后一个 epoch 的权重,与 ``*_best_model.pt`` 对不上。
 
         Args:
             wer: 词错误率(百分比数值,如 23.45)。
@@ -266,13 +275,15 @@ class EvaluationManager:
             skipped_samples=stats.num_skipped if stats else None,
             failed_samples=stats.num_failed if stats else None,
             skip_rate=round(stats.skip_rate, 4) if stats else None,
+            failure_rate=round(stats.failure_rate, 4) if stats else None,
+            unprocessed_rate=round(stats.unprocessed_rate, 4) if stats else None,
             status=stats.status if stats else None,
             timestamp=datetime.now().isoformat(),
             work_dir=str(work_dir),
             config_path=os.fspath(get("config")) if get("config") else None,
         )
-        output_path = Path(work_dir) / (
-            "experiment_result.json" if split == "test" else "experiment_result_{}.json".format(split)
-        )
+        output_path = Path(work_dir) / "experiment_result_{}.json".format(split)
         save_experiment_result(result, output_path)
+        if split == "test" and authoritative:
+            save_experiment_result(result, Path(work_dir) / "experiment_result.json")
         return output_path

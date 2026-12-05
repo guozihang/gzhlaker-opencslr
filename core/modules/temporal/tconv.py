@@ -68,6 +68,8 @@ class TemporalConv(nn.Module):
         Returns:
             torch.Tensor: 更新后的特征长度
         """
+        # 调用方传入的是 data[Keys.VID_LGT] 本体,克隆后再改,避免把原始帧长改掉
+        feat_len = feat_len.clone()
         for ks in self.kernel_size:
             if ks[0] == 'P':
                 feat_len //= int(ks[1])

@@ -130,10 +130,10 @@ class LoaderWiringTests(unittest.TestCase):
         self.assertIn("strict", keywords)
         self.assertIsInstance(keywords["strict"], ast.Constant)
         self.assertFalse(keywords["strict"].value, "必须先非严格加载再自行判定")
-        self.assertIn("partition_key_diff", ast.unparse(self.func))
+        self.assertIn("partition_key_diff", ast.dump(self.func))
 
     def test_raises_on_fatal_difference(self):
-        source = ast.unparse(self.func)
+        source = ast.dump(self.func)
         self.assertIn("fatal_missing", source)
         self.assertIn("fatal_unexpected", source)
         self.assertIn("RuntimeError", source)

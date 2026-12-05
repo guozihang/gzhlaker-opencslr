@@ -36,6 +36,8 @@ class ExperimentResult:
     skipped_samples: int = None
     failed_samples: int = None
     skip_rate: float = None
+    failure_rate: float = None
+    unprocessed_rate: float = None  # (skipped + failed) / total
     status: str = None  # 'valid' / 'invalid'
 
     # 元数据

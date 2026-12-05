@@ -107,6 +107,8 @@
   "skipped": 28,
   "failed": 3,
   "skip_rate": 0.0445,
+  "failure_rate": 0.0048,
+  "unprocessed_rate": 0.0493,
   "status": "valid",
   "skip_reasons": {"missing_file": 28},
   "successful_samples": ["..."],
@@ -116,6 +118,13 @@
   "errors": [{"sample": "...", "error": "...", "traceback": "..."}]
 }
 ```
+
+**有效性判定**:
+- `unprocessed_rate = (skipped + failed) / total ≤ 0.05`(5%):实验标记为 `valid`
+- `unprocessed_rate > 0.05`:实验标记为 `invalid`,不计入主结果
+
+失败样本与跳过样本一样不进入 WER 统计,且失败常与模型相关(OOM、算子支持等),
+因此与跳过共用同一个 5% 预算。
 
 ## 8. 结果报告要求
 

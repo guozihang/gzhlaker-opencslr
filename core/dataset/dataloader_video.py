@@ -263,9 +263,10 @@ class VideoDataset(data.Dataset):
             # input_data, label = self.normalize(input_data, label, fi['fileid'])
             return input_data, torch.LongTensor(label), self.inputs_list[idx]['original_info']
         elif self.data_type == "lmdb":
-            input_data, label, _ = self.read_lmdb(idx)
-            input_data, label = self.normalize(input_data, label)
-            return input_data, torch.LongTensor(label), self.inputs_list[idx]['original_info']
+            # 仓库未实现 lmdb 读取(无 read_lmdb),显式报错替代晦涩的 AttributeError
+            raise NotImplementedError(
+                "datatype='lmdb' is not implemented; use 'video', 'memmap' or 'features'."
+            )
         elif self.data_type == "memmap":
             if not hasattr(self, 'mem'):
                 self.init_memmap ( )
@@ -334,7 +335,10 @@ class VideoDataset(data.Dataset):
         """
         fi = self.inputs_list [ index ]
         label_list = self._labels(fi)
-        images = self.mem [ self.info [ fi [ 'fileid' ] + ".npy" ] [ 0 ] :self.info [ fi [ 'fileid' ] + ".npy" ] [ 1 ] ]
+        start , end = self.info [ fi [ 'fileid' ] + ".npy" ]
+        # 与 read_video 一样按 frame_interval 抽帧;漏掉步长会让长视频在
+        # TemporalRescale 里被截到 max_len,时间跨度凭空减半
+        images = self.mem [ start : end : self.frame_interval ]
         return images , label_list , fi
 
     def read_video(self, index):
