@@ -22,6 +22,7 @@ from models.modules.corrnet_resnet import corrnet_resnet18
 from models.modules.norm import NormLinear
 from models.modules.senresnet import SENresnet
 from models.modules.SENLoss import SENLoss
+from models.modules.sen_TemporalConv import sen_TemporalConv
 
 from models.modules.slowfast.SlowFast import SlowFast
 from models.modules.slowfast.TemporalSlowFastConv1D import TemporalSlowFastConv1D
@@ -72,14 +73,14 @@ def build_sen(args, gloss_dict, loss_weights):
 
     Returns:
         SignLanguageModel 实例,空间模块为 SENresnet,时序模块为
-        TemporalConv1D + BiLSTM + Classifier,损失为 SENLoss。
+        sen_TemporalConv(MaxPool 版) + BiLSTM + Classifier,损失为 SENLoss。
     """
     return SignLanguageModel(
         spatial_module_container=Container([
             SENresnet(args)
         ]),
         temporal_module_container=Container([
-            TemporalConv1D(args),
+            sen_TemporalConv(args),
             BiLSTM(args),
             Classifier(args)
         ]),

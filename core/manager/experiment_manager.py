@@ -355,8 +355,62 @@ class ExperimentManager:
                 else:
                     LogManager.info('Can Not Remove Weights: {}.'.format(w))
         weights = cls.modified_weights(state_dict, False)
+        weights = cls.adapt_legacy_state_dict(weights, model)
         model_to_load = model.module if hasattr(model, 'module') else model
         model_to_load.load_state_dict(weights, strict=True)
+
+    # 旧版 build_slowfast 的结构兼容:旧版 temporal_model 把同一个
+    # TemporalSlowFastConv1D 正常注册为子模块(state_dict 中出现两次),wrapper 上还
+    # 保留一个 forward 从未使用的 fc 头。当前模型已去掉这两处冗余。
+    LEGACY_SLOWFAST_DUP_PREFIX = 'temporal_module_container.module_list.1.conv1d.'
+    LEGACY_SLOWFAST_DEAD_PREFIXES = (
+        'temporal_module_container.module_list.0.fc.',
+        'temporal_module_container.module_list.1.conv1d.',
+    )
+
+    @classmethod
+    def adapt_legacy_state_dict(cls, state_dict, model):
+        """兼容旧版 SlowFast 检查点中的冗余键。
+
+        把重复注册在 ``temporal_model.conv1d`` 下的权重映射回规范路径
+        ``module_list.0``,并丢弃旧 wrapper 上未使用的 fc 头。映射前校验重复
+        键数值一致,不一致则报错而不是静默丢权重。
+
+        Args:
+            state_dict: 已去掉 DDP/DataParallel 前缀的状态字典
+            model: 待加载的模型实例
+
+        Returns:
+            OrderedDict: 适配后的状态字典
+        """
+        if not any(k.startswith(cls.LEGACY_SLOWFAST_DUP_PREFIX) for k in state_dict):
+            return state_dict
+
+        model_to_load = model.module if hasattr(model, 'module') else model
+        target_keys = set(model_to_load.state_dict().keys())
+        adapted = OrderedDict()
+        dropped = []
+        for key, value in state_dict.items():
+            mapped_key = key
+            if key.startswith(cls.LEGACY_SLOWFAST_DUP_PREFIX):
+                suffix = key[len(cls.LEGACY_SLOWFAST_DUP_PREFIX):]
+                mapped_key = 'temporal_module_container.module_list.0.' + suffix
+                duplicate = state_dict.get(mapped_key)
+                if duplicate is not None and not torch.equal(duplicate, value):
+                    raise RuntimeError(
+                        'Legacy SlowFast duplicate key {} differs from canonical key {}'
+                        .format(key, mapped_key))
+            if mapped_key in target_keys:
+                adapted[mapped_key] = value
+            elif key.startswith(cls.LEGACY_SLOWFAST_DEAD_PREFIXES):
+                dropped.append(key)
+            else:
+                adapted[key] = value
+        if dropped:
+            LogManager.info(
+                'Ignored {} redundant/legacy SlowFast parameters absent from the current model.'
+                .format(len(dropped)))
+        return adapted
 
     @staticmethod
     def modified_weights(state_dict, modified=False):
