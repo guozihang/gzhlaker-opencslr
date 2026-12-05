@@ -13,11 +13,16 @@ groupby 折叠,把被 blank 隔开的相同 gloss(A blank A)也合并为单个 A
 """
 import torch
 
-from models.modules.decoder import Decode
+import models  # noqa: F401  先初始化 models,避免 modules -> models 的循环导入
+from modules.decoders.decoder import Decoder
 
 # blank=0, A=1, B=2
 GLOSS_DICT = {"A": [1, 10], "B": [2, 5]}
 NUM_CLASSES = 3
+
+
+def _decoder(mode):
+    return Decoder({"num_classes": NUM_CLASSES, "decode_mode": mode}, GLOSS_DICT)
 
 
 def _make_logits(indices, num_classes=NUM_CLASSES, boost=10.0):
@@ -38,7 +43,7 @@ def _assert_no_adjacent_duplicates(words):
 
 def test_max_decode_collapses_blank_separated_duplicates():
     """MAX 解码 [A, blank, A] 折叠为 [A](与历史评估管线一致)。"""
-    decode = Decode(GLOSS_DICT, NUM_CLASSES, "max")
+    decode = _decoder("max")
     logits = _make_logits([1, 0, 1])
     result = decode.MaxDecode(logits, torch.tensor([3]))
     assert _words(result) == ["A"], result[0]
@@ -47,7 +52,7 @@ def test_max_decode_collapses_blank_separated_duplicates():
 
 def test_max_decode_collapses_adjacent_duplicates_and_blanks():
     """相邻重复 token 在折叠阶段合并,blank 被剔除,长度裁剪生效。"""
-    decode = Decode(GLOSS_DICT, NUM_CLASSES, "max")
+    decode = _decoder("max")
     # 有效长度 5:[A, A, B, B, A];第 6 帧的 B 在有效长度外,应被忽略
     logits = _make_logits([1, 1, 2, 2, 1, 2])
     result = decode.MaxDecode(logits, torch.tensor([5]))
@@ -57,7 +62,7 @@ def test_max_decode_collapses_adjacent_duplicates_and_blanks():
 
 def test_max_decode_all_blank():
     """全 blank 序列解码为空,不抛异常。"""
-    decode = Decode(GLOSS_DICT, NUM_CLASSES, "max")
+    decode = _decoder("max")
     result = decode.MaxDecode(_make_logits([0, 0, 0]), torch.tensor([3]))
     assert result[0] == [], result[0]
     print("[OK] MaxDecode all blank -> empty")
@@ -65,7 +70,7 @@ def test_max_decode_all_blank():
 
 def test_beam_search_no_adjacent_duplicates():
     """BEAM 解码结果不得包含相邻重复 gloss,否则会产生大量多余 insertion。"""
-    decode = Decode(GLOSS_DICT, NUM_CLASSES, "beam")
+    decode = _decoder("beam")
     logits = torch.full((1, 3, NUM_CLASSES), -10.0)
     logits[0, 0, 1] = 10.0   # A
     logits[0, 1, 0] = 10.0   # blank
@@ -77,7 +82,7 @@ def test_beam_search_no_adjacent_duplicates():
 
 def test_beam_search_unique_labels_preserved():
     """不同 gloss 的序列(A, B)不会被折叠。"""
-    decode = Decode(GLOSS_DICT, NUM_CLASSES, "beam")
+    decode = _decoder("beam")
     result = decode.BeamSearch(_make_logits([1, 0, 2]), torch.tensor([3]), probs=False)
     assert _words(result) == ["A", "B"], result[0]
     print(f"[OK] BeamSearch distinct labels: {_words(result)}")
@@ -85,7 +90,7 @@ def test_beam_search_unique_labels_preserved():
 
 def test_decode_batch_first_false():
     """decode(batch_first=False) 接受 (T, B, N) 布局。"""
-    decode = Decode(GLOSS_DICT, NUM_CLASSES, "max")
+    decode = _decoder("max")
     logits = _make_logits([1, 0, 2]).permute(1, 0, 2)  # (T, B, N)
     result = decode.decode(logits, torch.tensor([3]), batch_first=False)
     assert _words(result) == ["A", "B"], result[0]

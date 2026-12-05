@@ -5,24 +5,17 @@ import faulthandler
 import time
 from collections import OrderedDict
 faulthandler.enable()
-import random
-import numpy as np
 import torch
 import torch.nn as nn
 from .log_manager import LogManager
 from .dataloader_manager import DataloaderManager
 from .module_manager import ModuleManager
 from .device_manager import DeviceManager
-from pipline.single import seq_train, seq_eval
-from models.keys import Keys
-
-# 导入新的 seed 管理工具
-try:
-    from utils.seed_utils import set_seed, get_rng_state, set_rng_state
-    SEED_UTILS_AVAILABLE = True
-except ImportError:
-    SEED_UTILS_AVAILABLE = False
-    print("Warning: seed_utils not available, using legacy seed management")
+from pipeline.single import seq_train, seq_eval
+from models import Keys
+from utils.runtime_control import RuntimeControl
+from utils.checkpoint_compat import describe_diff, describe_ignorable, partition_key_diff
+from utils.seed_utils import set_seed, get_rng_state, set_rng_state
 
 class ExperimentManager:
     """实验管理器。
@@ -60,72 +53,31 @@ class ExperimentManager:
         """初始化随机种子。
 
         如果配置了 random_fix，则固定 Torch、NumPy、Python 内置随机数
-        生成器的种子，确保实验结果可复现。
+        生成器的种子，确保实验结果可复现。DDP 下各 rank 使用不同但确定的种子。
 
-        优先使用新的 seed_utils 模块（如果可用），否则使用旧的实现。
+        注意 set_seed 内部按 seed + rank 派生实际种子，所以这里传基础 seed。
         """
         if not cls.arg.random_fix:
             return
-
-        seed = cls.arg.random_seed
-        rank = DeviceManager.rank
-
-        if SEED_UTILS_AVAILABLE:
-            # 使用新的 seed 管理工具
-            set_seed(seed, rank, deterministic=True)
-        else:
-            # 使用旧的实现（向后兼容）
-            effective_seed = seed + rank
-            torch.set_num_threads ( 1 )
-            torch.backends.cudnn.deterministic = True
-            torch.backends.cudnn.benchmark = False
-            torch.manual_seed ( effective_seed )
-            torch.cuda.manual_seed_all ( effective_seed )
-            np.random.seed ( effective_seed )
-            random.seed ( effective_seed )
+        set_seed(cls.arg.random_seed, DeviceManager.rank, deterministic=True)
 
     @classmethod
     def save_rng_state(cls):
-        """保存当前随机数生成器状态。
-
-        分别保存 Torch、CUDA、NumPy、Python 内置随机数生成器的状态，
-        用于断点续训时恢复随机数序列。
+        """保存当前随机数生成器状态，供断点续训恢复随机数序列。
 
         Returns:
-            dict: 包含各随机数生成器状态的字典
+            dict: 包含 torch / cuda / numpy / python 状态的字典
         """
-        if SEED_UTILS_AVAILABLE:
-            return get_rng_state()
-        else:
-            # 旧实现（向后兼容）
-            rng_dict = {}
-            rng_dict["torch"] = torch.get_rng_state()
-            rng_dict["cuda"] = torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None
-            rng_dict["numpy"] = np.random.get_state()
-            rng_dict["random"] = random.getstate()
-            return rng_dict
+        return get_rng_state()
 
     @classmethod
     def set_rng_state(cls, rng_dict):
-        """恢复随机数生成器状态。
-
-        从保存的状态字典中恢复 Torch、CUDA、NumPy、Python 内置
-        随机数生成器的状态，用于断点续训。
+        """恢复随机数生成器状态（断点续训用）。
 
         Args:
-            rng_dict: 包含各随机数生成器状态的字典
+            rng_dict: 由 save_rng_state 产出的状态字典
         """
-        if SEED_UTILS_AVAILABLE:
-            set_rng_state(rng_dict)
-        else:
-            # 旧实现（向后兼容）
-            # 断点续训时 checkpoint 经 map_location=output_device 加载,rng 张量会被
-            # 迁到 GPU 上,而 torch.set_rng_state 只接受 CPU 的 ByteTensor,故显式 .cpu()。
-            torch.set_rng_state(rng_dict["torch"].cpu())
-            if rng_dict.get("cuda") is not None and torch.cuda.is_available():
-                torch.cuda.set_rng_state_all([s.cpu() for s in rng_dict["cuda"]])
-            np.random.set_state(rng_dict["numpy"])
-            random.setstate(rng_dict["random"])
+        set_rng_state(rng_dict)
 
     @classmethod
     def init_module( cls ):
@@ -156,12 +108,29 @@ class ExperimentManager:
 
         按 epoch 循环执行训练和评估，保存最佳模型和定期检查点，
         记录训练时间、验证集和测试集的 WER 指标。
+
+        若通过 ``--control-file`` 启用了运行时控制面，则每个 epoch 边界轮询一次
+        控制文件，并把控制对象传入 ``seq_train`` 以在 batch 循环内周期性轮询。
+        epoch 循环使用 while 形式，每次重新读取 ``num_epoch``，从而支持训练中途
+        延长或提前停止。
         """
         best_dev = 100.0
         best_epoch = 0
         total_time = 0
         seq_model_list = [ ]
-        for epoch in range ( cls.arg.optimizer_args [ 'start_epoch' ] , cls.arg.num_epoch ) :
+        control = RuntimeControl(getattr(cls.arg, "control_file", None))
+        control.bind(arg=cls.arg, optimizer=cls.optimizer,
+                     scheduler=cls.scheduler, model=cls.model)
+        epoch = cls.arg.optimizer_args [ 'start_epoch' ]
+        while epoch < cls.arg.num_epoch :
+            # epoch 边界轮询: 先应用改动,再计算 save_model/eval_model,使区间变更当个 epoch 即生效
+            overrides = control.poll(epoch=epoch)
+            if overrides is not None and DeviceManager.is_main_process ( ) :
+                LogManager.info (
+                    '运行时控制 revision {} 已处理: applied={}, ignored={}'.format (
+                        control.last_revision,
+                        control.last_applied,
+                        control.last_ignored ) )
             save_model = epoch % cls.arg.save_interval == 0
             eval_model = epoch % cls.arg.eval_interval == 0
             epoch_time = time.time ( )
@@ -174,7 +143,8 @@ class ExperimentManager:
                 cls.scheduler,
                 cls.device ,
                 epoch ,
-                loss_weights = cls.arg.loss_weights
+                loss_weights = cls.arg.loss_weights ,
+                control = control
             )
             if eval_model:
                 # 确保所有进程同步进入评估阶段，避免非主进程提前开始下一 epoch
@@ -224,6 +194,7 @@ class ExperimentManager:
             if DeviceManager.is_main_process ( ) :
                 LogManager.info ('Epoch {} costs {} mins {} seconds'.format ( epoch , int ( epoch_time ) // 60 ,
                                                                                int ( epoch_time ) % 60 ) )
+            epoch += 1
         DeviceManager.barrier()
         if DeviceManager.is_main_process ( ) :
             LogManager.info ( 'Training costs {} hours {} mins {} seconds'.format ( int ( total_time ) // 60 // 60 ,
@@ -341,9 +312,18 @@ class ExperimentManager:
 
         从指定路径加载模型权重，可选择忽略某些权重层。
 
+        加载不是「全有或全无」:先用 ``strict=False`` 取回差异,再由
+        ``utils.checkpoint_compat`` 判定。只有**可证明不影响前向**的键
+        (SlowFast 的别名键、从不使用的外层 fc、BatchNorm 计数器)才放行并记日志,
+        其余任何缺失/多余一律报错 —— 既能让上游发布的权重与本仓库旧权重都直接
+        加载,又不会把真正的结构不匹配悄悄咽下去。
+
         Args:
             model: 模型实例
             weight_path: 权重文件路径
+
+        Raises:
+            RuntimeError: 存在无法解释的 key 差异时抛出。
         """
         state_dict = torch.load(weight_path, map_location=DeviceManager.output_device)
         if 'model_state_dict' in state_dict:
@@ -354,82 +334,41 @@ class ExperimentManager:
                     LogManager.info('Successfully Remove Weights: {}.'.format(w))
                 else:
                     LogManager.info('Can Not Remove Weights: {}.'.format(w))
-        weights = cls.modified_weights(state_dict, False)
-        weights = cls.adapt_legacy_state_dict(weights, model)
+        weights = cls.modified_weights(state_dict)
         model_to_load = model.module if hasattr(model, 'module') else model
-        model_to_load.load_state_dict(weights, strict=True)
-
-    # 旧版 build_slowfast 的结构兼容:旧版 temporal_model 把同一个
-    # TemporalSlowFastConv1D 正常注册为子模块(state_dict 中出现两次),wrapper 上还
-    # 保留一个 forward 从未使用的 fc 头。当前模型已去掉这两处冗余。
-    LEGACY_SLOWFAST_DUP_PREFIX = 'temporal_module_container.module_list.1.conv1d.'
-    LEGACY_SLOWFAST_DEAD_PREFIXES = (
-        'temporal_module_container.module_list.0.fc.',
-        'temporal_module_container.module_list.1.conv1d.',
-    )
-
-    @classmethod
-    def adapt_legacy_state_dict(cls, state_dict, model):
-        """兼容旧版 SlowFast 检查点中的冗余键。
-
-        把重复注册在 ``temporal_model.conv1d`` 下的权重映射回规范路径
-        ``module_list.0``,并丢弃旧 wrapper 上未使用的 fc 头。映射前校验重复
-        键数值一致,不一致则报错而不是静默丢权重。
-
-        Args:
-            state_dict: 已去掉 DDP/DataParallel 前缀的状态字典
-            model: 待加载的模型实例
-
-        Returns:
-            OrderedDict: 适配后的状态字典
-        """
-        if not any(k.startswith(cls.LEGACY_SLOWFAST_DUP_PREFIX) for k in state_dict):
-            return state_dict
-
-        model_to_load = model.module if hasattr(model, 'module') else model
-        target_keys = set(model_to_load.state_dict().keys())
-        adapted = OrderedDict()
-        dropped = []
-        for key, value in state_dict.items():
-            mapped_key = key
-            if key.startswith(cls.LEGACY_SLOWFAST_DUP_PREFIX):
-                suffix = key[len(cls.LEGACY_SLOWFAST_DUP_PREFIX):]
-                mapped_key = 'temporal_module_container.module_list.0.' + suffix
-                duplicate = state_dict.get(mapped_key)
-                if duplicate is not None and not torch.equal(duplicate, value):
-                    raise RuntimeError(
-                        'Legacy SlowFast duplicate key {} differs from canonical key {}'
-                        .format(key, mapped_key))
-            if mapped_key in target_keys:
-                adapted[mapped_key] = value
-            elif key.startswith(cls.LEGACY_SLOWFAST_DEAD_PREFIXES):
-                dropped.append(key)
-            else:
-                adapted[key] = value
-        if dropped:
+        missing, unexpected = model_to_load.load_state_dict(weights, strict=False)
+        report = partition_key_diff(missing, unexpected)
+        if report["fatal_missing"] or report["fatal_unexpected"]:
+            raise RuntimeError(
+                "权重与模型结构不匹配,拒绝加载: {}\n"
+                "排查提示:SlowFast 的融合方式要与权重一致——默认 SLOWFAST_64x2_R101_50_50.yaml"
+                "(FuseFastToSlow) 对应上游与本仓库重构前的权重,"
+                "04ede88..9bd3e00 期间(默认 FuseBiAdd)训的权重改用 "
+                "SLOWFAST_64x2_R101_50_50_FuseBiAdd.yaml;"
+                "SEN 的时序卷积用 model_args.temporal_conv 选择(maxpool=上游结构)。".format(
+                    describe_diff(report)
+                )
+            )
+        if report["ignorable_missing"] or report["ignorable_unexpected"]:
             LogManager.info(
-                'Ignored {} redundant/legacy SlowFast parameters absent from the current model.'
-                .format(len(dropped)))
-        return adapted
+                '权重与模型有可忽略差异({}),已按上游/本地兼容方式加载: {}'.format(
+                    describe_ignorable(report), describe_diff(report) or '无致命差异'
+                )
+            )
 
     @staticmethod
-    def modified_weights(state_dict, modified=False):
-        """修改模型权重的键名，移除 DDP/DataParallel 添加的 'module.' 前缀。
+    def modified_weights(state_dict):
+        """移除权重键名中 DDP/DataParallel 添加的 'module.' 前缀。
 
         Args:
             state_dict: 原始状态字典
-            modified: 是否进行额外修改（默认 False）
 
         Returns:
-            OrderedDict: 修改后的状态字典
+            OrderedDict: 键名归一后的状态字典
         """
-        state_dict = OrderedDict([
+        return OrderedDict([
             (k.replace('module.', ''), v) for k, v in state_dict.items()
         ])
-        if not modified:
-            return state_dict
-        modified_dict = dict()
-        return modified_dict
 
     @classmethod
     def load_checkpoint_weights(cls, model, optimizer):
