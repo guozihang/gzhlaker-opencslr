@@ -1,0 +1,41 @@
+# HST-CSLR 集成执行日志
+
+## 2026-12-05
+
+- **当前 Phase**：Phase 0（冻结基线/许可/环境）与 Phase 1（上游分析）完成
+- **完成任务**：
+  - 从 `main@5535e2d` 创建分支 `feat/hst-cslr`
+  - 固定 OpenCSLR / 上游 HST-SLR / 论文版本与 SHA
+  - 核查上游许可、资源、文本编码器、数据集、GPU、磁盘
+  - 在合并后的 OpenCSLR 代码上用现有 CorrNet 权重重测 PHOENIX-2014
+  - 下载论文并阅读 §III–§IV；分析上游模型、训练/评估、资源构建脚本
+  - 建立 HST 资源/模型张量契约，列出论文与上游实现的差异
+  - 产出 `source_manifest.md`、`upstream_analysis.md`
+- **修改文件 / commit**：`docs/hst/source_manifest.md`、`docs/hst/upstream_analysis.md`、`docs/hst/execution_log.md`（待提交）
+- **执行命令（关键）**：
+  - `git checkout -b feat/hst-cslr`（基线 `5535e2d`）
+  - `git clone --depth 1 https://github.com/idejie/HST-SLR.git`（`c753d25`）
+  - `curl -L https://arxiv.org/pdf/2506.20947`（PDF SHA256 `80857fa2…`）
+  - `python main.py --config configs/exp.yaml --exp corrnet --phase test --dataset phoenix2014 --device 0 --load-weights /sda/data/guozihang/weights/CorrNet/PH/best_model.pt --work-dir work_dir/hst_baseline_corrnet_ph`
+- **实验结果及证据路径**：
+  - CorrNet / PHOENIX-2014：dev 19.51，test 19.39；540/629 有效样本，0 skip / 0 fail
+  - `work_dir/hst_baseline_corrnet_ph/experiment_result_dev.json`
+  - `work_dir/hst_baseline_corrnet_ph/experiment_result_test.json`
+- **发现的问题**：
+  - 上游仓库无顶层 LICENSE；资源/权重/描述文本许可不明 → 只能独立实现
+  - 上游资源包/权重 Google Drive 不可达；本机 `pretrained_model/ckpt/*.pt` 为 SlowFast，不是 HST
+  - 上游代码实际用 CLIP；本机 CLIP 权重缺失且 HF 网络被拒绝
+  - 本机 BERT base uncased 缓存完整，离线加载可用（需 safetensors 键转换）
+  - 上游推理与论文不一致：评估用原始 logits，层次更新只在训练时计算且不进入损失/解码
+  - 上游 CorrNet 空间/时序结构与 OpenCSLR CorrNet 不同（corr/temporal_weight、LiftPool vs MaxPool）
+- **已尝试的解决方案**：
+  - BERT 离线加载：`BertModel(AutoConfig)` + `safetensors.torch.load_file`，转换 `bert.` 前缀与 `gamma/beta`，仅缺 `position_ids` buffer
+  - 数据/词表对齐：三数据集 `gloss_dict.npy` 与上游 md5 一致；PHOENIX-2014 dev/test info md5 一致
+- **未解决阻塞**：
+  - 描述数据来源（无 LLM API；上游描述 CSV 许可不明）
+  - 正式训练算力批准（PH 80 epoch 约 15–20 GPU·hours，待 smoke 实测）
+  - 上游许可（决定能否做官方 checkpoint 对照/转换）
+- **下一项最小可执行任务**：
+  - 用户确认描述来源后，实现 `script/build_hst_resources.py`（BERT + TF-IDF/KMeans + 校验）与合成描述的单元测试
+  - 实现 `core/models/hst.py` 骨架与资源 bank（非持久 buffer），跑 CPU/单卡 forward/backward smoke
+- **主动开发时间 / GPU 运行时间**：约 1.5 小时（人工 + AI 辅助合计）；GPU 约 3 分钟（CorrNet 基线复测）
