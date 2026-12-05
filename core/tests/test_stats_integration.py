@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """样本统计 / 结果汇总集成测试(纯 CPU,无需 GPU 与真实数据集)。
 
-覆盖 EXECUTION_PLAN.md §1.1 的三个集成点:
+覆盖以下几个集成点:
   1. ``DataloaderManager._worker_init`` 为每个 worker 派生确定性的
      numpy/random 种子(接入 utils.seed_utils.seed_worker);
   2. ``CUDAPrefetcher`` 在无 CUDA 时按原样透传 batch;
