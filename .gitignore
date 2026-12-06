@@ -252,3 +252,7 @@ core/modules/spatio/slowfast_modules/ckpt/
 
 # MCP 服务的运行记录(进程 pid、命令、日志),属于本机状态
 .mcp_runs/
+
+# 本地实验产物与 HST 资源（含上游派生数据，不提交）
+work_dir/
+core/resources/

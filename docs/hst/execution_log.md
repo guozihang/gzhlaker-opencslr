@@ -1,5 +1,37 @@
 # HST-CSLR 集成执行日志
 
+## 2026-12-06（下午，Phase 5 启动）
+
+- **当前 Phase**：Phase 5（正式实验）进行中
+- **完成任务**：
+  - 用上游描述 CSV 在本机离线构建三个数据集的资源（未提交，`core/resources/` 已 gitignore）
+  - 新增三个实验配置：`hst_phoenix2014` / `hst_phoenix2014t` / `hst_csldaily`
+  - 验证 batch 2 + `PYTORCH_CUDA_ALLOC_CONF=max_split_size_mb:128` 可避免此前的显存碎片 OOM
+  - 启动三个数据集 80-epoch 训练（后台、单卡并行）
+- **修改文件 / commit**：`configs/exp.yaml`、`configs/network.yaml`、`.gitignore`、`docs/hst/*`
+- **执行命令**：
+  - `python script/build_hst_resources.py --dataset {phoenix2014|phoenix2014-T|CSL-Daily} --descriptions <upstream csv> --output-dir core/resources/hst/<dataset>`
+  - `setsid env WANDB_MODE=disabled PYTORCH_CUDA_ALLOC_CONF=max_split_size_mb:128 python main.py --exp hst_* --phase train --device {0,3,4} --work-dir /sda/data/guozihang/work_dir/hst_*`
+- **实验结果及证据路径**：
+  - 三个训练均已进入 epoch 0，loss / CAE 有限，无 NaN/OOM
+  - 日志：
+    - `/sda/data/guozihang/work_dir/hst_phoenix2014/train.log`
+    - `/sda/data/guozihang/work_dir/hst_phoenix2014t/train.log`
+    - `/sda/data/guozihang/work_dir/hst_csldaily/train.log`
+  - PID（主进程）：PH 3073535；PHT 3074992；CD 3076431
+- **发现的问题**：
+  - CSL-Daily 上游描述缺 1 个 gloss（1999/2000），用 `--allow-missing` 构建；
+    该词隶属度为 0
+  - 训练速度：PH/PHT 约 1–2 it/s，CD 约 1 it/s（IO/数据量更大），80 epoch
+    预计数十小时到数天
+- **未解决阻塞 / 风险**：
+  - 描述资源许可（本机使用上游 CSV，未提交；发表前需授权或替换）
+  - 长时间训练稳定性（OOM/NaN）需持续观察
+- **下一项最小可执行任务**：
+  - 监控三个训练的首个 dev/test WER；异常时保存日志并排查
+  - 完成后汇总 HST 与 CorrNet 的 dev/test WER、样本覆盖率与训练成本
+- **主动开发时间 / GPU 运行时间**：约 1 小时；GPU 三卡并行运行中
+
 ## 2026-12-06
 
 - **当前 Phase**：Phase 2（资源适配）＋ Phase 3（模型实现）＋ Phase 4（配置/功能验证）完成

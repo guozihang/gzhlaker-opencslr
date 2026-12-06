@@ -94,6 +94,20 @@ hst_phoenix2014:
   work_dir: ./work_dir/hst_phoenix2014/
   device: 0
 
+hst_phoenix2014t:
+  <<: *common_experiment
+  network: hst_phoenix2014t
+  dataset: phoenix2014-T
+  work_dir: ./work_dir/hst_phoenix2014t/
+  device: 0
+
+hst_csldaily:
+  <<: *common_experiment
+  network: hst_csldaily
+  dataset: CSL-Daily
+  work_dir: ./work_dir/hst_csldaily/
+  device: 0
+
 vac:
   <<: *common_experiment
   network: vac

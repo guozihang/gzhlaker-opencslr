@@ -66,17 +66,33 @@ manifest 会标记 `description_source=fallback-template`，模型加载时会�
 
 ## 3. 训练 / 测试
 
-默认配置：
+三个数据集都已配置：
+
+| 实验名 | 数据集 | 资源目录（相对 `core/`） |
+|---|---|---|
+| `hst_phoenix2014` | PHOENIX-2014 | `./resources/hst/phoenix2014` |
+| `hst_phoenix2014t` | PHOENIX-2014T | `./resources/hst/phoenix2014-T` |
+| `hst_csldaily` | CSL-Daily | `./resources/hst/CSL-Daily` |
 
 ```bash
 cd core
 python main.py --config configs/exp.yaml --exp hst_phoenix2014 --phase train
+python main.py --config configs/exp.yaml --exp hst_phoenix2014t --phase train
+python main.py --config configs/exp.yaml --exp hst_csldaily --phase train
+
 python main.py --config configs/exp.yaml --exp hst_phoenix2014 --phase test \
     --load-weights <checkpoint>
 ```
 
-`network.yaml` 的 `hst_resource_dir` 默认 `./resources/hst/phoenix2014`
-（相对 `core/`）。也可用 `--model-args` 覆盖资源目录。
+批量 2 + 长序列在 24GB 卡上需要设置：
+
+```bash
+PYTORCH_CUDA_ALLOC_CONF=max_split_size_mb:128
+```
+
+否则 CorrNet 相关性模块可能因显存碎片 OOM。
+
+资源目录都相对 `core/`；也可用 `--model-args` 覆盖。
 
 ### 3.1 关键配置
 
@@ -121,10 +137,23 @@ python tests/test_training_control_integration.py
 loss 有限、CAE 有限、checkpoint 保存/加载成功、推理不依赖标签；
 dev/test WER 为随机模型水平（100%），不作指标。
 
-## 6. 限制与待办
+## 6. 当前训练任务（2026-12-06 启动）
 
-- **描述来源未定**：正式 PHOENIX-2014 训练需要许可明确的描述或 LLM API；
-  fallback 不具语义质量。
+| 数据集 | GPU | PID | 日志 | 状态 |
+|---|---|---|---|---|
+| PHOENIX-2014 | 0 | 3073535 | `/sda/data/guozihang/work_dir/hst_phoenix2014/train.log` | epoch 0 |
+| PHOENIX-2014T | 3 | 3074992 | `/sda/data/guozihang/work_dir/hst_phoenix2014t/train.log` | epoch 0 |
+| CSL-Daily | 4 | 3076431 | `/sda/data/guozihang/work_dir/hst_csldaily/train.log` | epoch 0 |
+
+资源是用上游描述 CSV 在本机离线构建的（见 §6 限制），未提交。训练启动后
+loss/CAE 均为有限值，无 NaN/OOM（batch 2 + alloc conf）。预计单卡 80 epoch
+需要数十小时到数天（CSL-Daily 数据量与 IO 明显更大），结果完成后补充 WER 表。
+
+## 7. 限制与待办
+
+- **描述来源**：实验用资源来自上游 description CSV（本机使用，未提交）。
+  正式发表前需确认许可或替换为自有描述；fallback 不具语义质量。
+- **CSL-Daily 1 个 gloss 无描述**（上游覆盖 1999/2000），其树隶属度为 0。
 - **训练显存**：CorrNet 相关性模块在 batch 2 + 长序列下会 OOM（24GB）；
   需用 batch 1，或先实现长度上限/梯度检查点后再按论文 batch 2 训练。
 - **官方资源/权重**：上游 Google Drive 不可达且无许可，E0/E1（官方 checkpoint
