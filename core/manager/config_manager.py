@@ -32,6 +32,10 @@ class ConfigManager:
             # SEN 的时序卷积结构选择(maxpool=上游结构 / liftpool=本地变体)与
             # 输入尺寸覆盖,缺了会被当成拼写错误拒掉
             "temporal_conv", "input_size",
+            # HST 资源与行为开关
+            "hst_resource_dir", "hst_alpha", "hst_max_text_len", "hst_text_dim",
+            "hst_cae_mode", "hst_mask_padded_l2", "hst_decode_updated_logits",
+            "hst_ctc_on_updated", "hst_l2_projection_chunk",
         },
         "feeder_args": {
             "mode", "datatype", "num_gloss", "drop_ratio", "frame_interval",
@@ -45,7 +49,8 @@ class ConfigManager:
             "optimizer", "base_lr", "step", "learning_ratio", "weight_decay",
             "start_epoch", "nesterov",
         },
-        "loss_weights": {"SeqCTC", "ConvCTC", "Dist", "Cu", "Cp", "Slow", "Fast"},
+        "loss_weights": {"SeqCTC", "ConvCTC", "Dist", "Cu", "Cp", "Slow", "Fast",
+                         "CAE"},
         "wandb": {"enable", "project", "entity"},
     }
 
@@ -55,6 +60,10 @@ class ConfigManager:
             "conv_type": int, "kernel_size": list, "use_bn": int,
             "share_classifier": (bool, int), "weight_norm": bool,
             "slowfast_config": str, "stride": list,
+            "hst_resource_dir": str, "hst_alpha": (int, float),
+            "hst_max_text_len": int, "hst_text_dim": int, "hst_cae_mode": str,
+            "hst_mask_padded_l2": bool, "hst_decode_updated_logits": bool,
+            "hst_ctc_on_updated": bool, "hst_l2_projection_chunk": int,
         },
         "feeder_args": {
             "mode": str, "datatype": str, "num_gloss": int, "drop_ratio": (int, float),

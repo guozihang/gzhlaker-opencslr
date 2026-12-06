@@ -53,6 +53,13 @@ class Keys(object):
     LOSS_LIFTPOOL_P = "loss_LiftPool_p"  # TLP 辅助损失(predictor)
     HIDDEN = "hidden"                 # BiLSTM 隐状态
 
+    # ---- HST 专属输出 ----
+    HST_ORIGINAL_LOGITS = "hst_original_logits"      # 更新前的分类 logits (T,B,N)
+    HST_UPDATED_LOGITS = "hst_updated_logits"        # 按树路径修正后的 logits (T,B,N)
+    HST_L1_SIMILARITY = "hst_l1_similarity"          # 视觉-一级节点相似度 (T*B, L1)
+    HST_L1_INDEX = "hst_l1_index"                    # 每个帧选中的一级节点 (T*B,)
+    HST_CAE_LOSS = "hst_cae_loss"                    # 跨模态对比损失(标量)
+
     # ---- 损失 / 解码输出 ----
     LOSS = "loss"
     TOTAL_LOSS = "total_loss"
@@ -230,4 +237,4 @@ def get_model_builder(name):
 # 这些名字,此时本模块已部分初始化,上面的定义已可见。
 # ============================================================================
 
-from . import corrnet, sen, slowfast, tlp, vac  # noqa: E402,F401
+from . import corrnet, hst, sen, slowfast, tlp, vac  # noqa: E402,F401

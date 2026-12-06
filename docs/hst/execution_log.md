@@ -1,5 +1,42 @@
 # HST-CSLR 集成执行日志
 
+## 2026-12-06
+
+- **当前 Phase**：Phase 2（资源适配）＋ Phase 3（模型实现）＋ Phase 4（配置/功能验证）完成
+- **完成任务**：
+  - 独立实现 `core/models/hst.py`（HSTResourceBank / HSTAlignment / HSTLoss / HSTDecoder）
+  - 资源校验与加载 `core/utils/hst_resources.py`（词表 hash、形状、l2_counts）
+  - 资源构建器 `script/build_hst_resources.py`（JSONL/CSV/fallback，TF-IDF+KMeans，离线 BERT）
+  - `network.yaml` / `exp.yaml` 增加 HST 配置；`ConfigManager` schema 扩展
+  - 单元测试 `core/tests/test_hst.py` 8 项；更新上游结构对齐测试以登记 HST 扩展
+  - fallback 资源（PHOENIX-2014）与 1-epoch 训练/评估/保存/加载冒烟
+  - 写入 `docs/hst/README.md`
+- **修改文件 / commit**：`feat/hst-cslr`（Phase 2–4 提交）。相对基线 `5535e2d`：
+  13 files changed, +1840 / -3；其中核心代码约 1009 行、测试 289 行、文档 543 行；
+  未修改训练/评估 pipeline（仅扩展配置 schema 与模型注册）
+- **执行命令（关键）**：
+  - `python script/build_hst_resources.py --dataset phoenix2014 --fallback --output-dir work_dir/hst_resources/phoenix2014_fallback --max-l2-clusters 8`
+  - `python main.py --config configs/exp.yaml --exp hst_phoenix2014 --phase train --device 0 --num-epoch 1 --batch-size 1 --feeder-args '...limit_len=32...' --model-args '...hst_resource_dir=...'`
+  - `python main.py ... --phase test --load-weights /tmp/hst_smoke6/dev_100.00_epoch0_model.pt ...`
+  - `python tests/test_hst.py` 及其余 7 个既有测试
+- **实验结果及证据路径**：
+  - 训练 32 个 step：loss 有限；SeqCTC/ConvCTC/Dist/CAE 分项有限
+  - checkpoint：`/tmp/hst_smoke6/dev_100.00_epoch0_model.pt`（resources 不进入 state_dict）
+  - 重载评估成功（WER 100%，随机初始化，仅验证通路）
+  - 日志：`/tmp/hst_smoke6.log`、`/tmp/hst_reload.log`
+- **发现的问题 / 修复**：
+  - CAE 在二级节点补零时 `0 × (-inf)` 产生 NaN → 先对无效位置置 0 再乘隶属度，并加回归测试
+  - batch 2 + 长序列训练在 24GB 3090 上 OOM（CorrNet 相关性模块）→ 冒烟用 batch 1；正式训练需长度上限或梯度检查点方案
+  - 上游结构对齐测试因新增 HST key/model 失败 → 登记为受控扩展 `HST_*` / `hst`
+- **未解决阻塞**：
+  - 正式训练用的描述来源（许可/LLM API）
+  - 论文 batch 2 的显存方案与正式训练算力批准
+  - 官方 checkpoint/资源（上游许可不明）
+- **下一项最小可执行任务**：
+  - 用户确认描述来源后重建正式资源，跑 10–100 step 吞吐/显存基准
+  - 若 batch 2 仍 OOM，实现训练长度上限或对相关性模块做梯度检查点
+- **主动开发时间 / GPU 运行时间**：约 2.5 小时（实现+调试+测试）；GPU 约 6 分钟
+
 ## 2026-12-05
 
 - **当前 Phase**：Phase 0（冻结基线/许可/环境）与 Phase 1（上游分析）完成

@@ -58,6 +58,34 @@ sen:
   loss_weights:
     <<: *common_ctc_loss
 
+hst:
+  model: hst
+  decode_mode: beam
+  model_args:
+    num_classes: 1296
+    c2d_type: resnet18
+    conv_type: 2
+    kernel_size: ['K5', 'P2', 'K5', 'P2']
+    use_bn: 1
+    hidden_size: 1024
+    # SMKD 风格分类头,与 CorrNet 基线一致
+    share_classifier: True
+    weight_norm: True
+    # HST 资源(由 script/build_hst_resources.py 生成)
+    hst_resource_dir: ./resources/hst/phoenix2014
+    hst_alpha: 1.5
+    hst_max_text_len: 77
+    hst_text_dim: 768
+    # l1: 只在一级节点做对比(上游公开实现行为);paper/l1_l2: 逐层对比
+    hst_cae_mode: l1
+    hst_mask_padded_l2: true
+    hst_decode_updated_logits: true
+    hst_ctc_on_updated: false
+    hst_l2_projection_chunk: 16
+  loss_weights:
+    <<: *common_ctc_loss
+    CAE: 0.0005
+
 vac:
   model: vac
   decode_mode: beam

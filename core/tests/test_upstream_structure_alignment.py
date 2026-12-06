@@ -55,6 +55,10 @@ UPSTREAM_DATA_KEYS = {
 # 上游 build_function.py 提供的 5 个模型
 UPSTREAM_MODELS = {"slowfast", "tlp", "vac", "corrnet", "sen"}
 
+# 本仓库在上游契约之外的受控扩展(HST 集成),新增扩展时必须在此登记
+EXTENSION_MODELS = {"hst"}
+EXTENSION_KEY_PREFIXES = ("HST_",)
+
 
 def _read(path):
     return Path(path).read_text(encoding="utf-8")
@@ -93,12 +97,19 @@ class KeysContractTests(unittest.TestCase):
         source = _read(MODELS_DIR / "__init__.py")
         found = set(re.findall(r'^\s{4}([A-Z_0-9]+)\s*=\s*"([^"]+)"', source, re.M))
         extra = {name for name, _ in found} - set(UPSTREAM_DATA_KEYS)
+        extra = {name for name in extra
+                 if not name.startswith(EXTENSION_KEY_PREFIXES)}
         self.assertEqual(extra, set(), "新增的键也要在上游找到对应来源: {}".format(sorted(extra)))
 
 
 class ModelRegistryTests(unittest.TestCase):
     def test_every_upstream_model_is_registered(self):
-        self.assertEqual(_registered_models(), UPSTREAM_MODELS)
+        self.assertTrue(set(UPSTREAM_MODELS) <= _registered_models(),
+                        _registered_models())
+
+    def test_only_documented_extension_models_added(self):
+        self.assertTrue(_registered_models() - UPSTREAM_MODELS <= EXTENSION_MODELS,
+                        _registered_models())
 
     def test_registry_rejects_unknown_names(self):
         source = _read(MODELS_DIR / "__init__.py")

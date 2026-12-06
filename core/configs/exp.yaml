@@ -87,6 +87,13 @@ sen:
   work_dir: ./work_dir/sen/
   device: 0
 
+hst_phoenix2014:
+  <<: *common_experiment
+  network: hst
+  dataset: phoenix2014
+  work_dir: ./work_dir/hst_phoenix2014/
+  device: 0
+
 vac:
   <<: *common_experiment
   network: vac
