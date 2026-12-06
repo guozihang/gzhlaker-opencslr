@@ -7,7 +7,10 @@
 import os
 os.environ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
 import torch
-torch.backends.cudnn.enabled = False
+# 默认保持历史行为(关闭 cuDNN,确定性优先);设置 OPENCSLR_CUDNN=1 可开启,
+# 3D 卷积训练会快很多,但需要接受 cuDNN 后端带来的数值/性能差异。
+torch.backends.cudnn.enabled = os.environ.get(
+    "OPENCSLR_CUDNN", "0").lower() in ("1", "true", "yes")
 
 from manager.argument_manager import ArgumentManager
 from manager.config_manager import ConfigManager

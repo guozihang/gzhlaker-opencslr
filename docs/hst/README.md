@@ -139,15 +139,17 @@ dev/test WER 为随机模型水平（100%），不作指标。
 
 ## 6. 当前训练任务（2026-12-06 启动）
 
-| 数据集 | GPU | PID | 日志 | 状态 |
+| 数据集 | GPU | PID（主进程） | 日志 | 速率（观测） |
 |---|---|---|---|---|
-| PHOENIX-2014 | 0 | 3073535 | `/sda/data/guozihang/work_dir/hst_phoenix2014/train.log` | epoch 0 |
-| PHOENIX-2014T | 3 | 3074992 | `/sda/data/guozihang/work_dir/hst_phoenix2014t/train.log` | epoch 0 |
-| CSL-Daily | 4 | 3076431 | `/sda/data/guozihang/work_dir/hst_csldaily/train.log` | epoch 0 |
+| PHOENIX-2014 | 0 | 3073535 | `/sda/data/guozihang/work_dir/hst_phoenix2014/train.log` | ~0.4–0.7 it/s |
+| PHOENIX-2014T | 3 | 3074995 | `/sda/data/guozihang/work_dir/hst_phoenix2014t/train.log` | ~1.1 it/s |
+| CSL-Daily | 4 | 3094344 | `/sda/data/guozihang/work_dir/hst_csldaily/train.log` | ~1.1 it/s（32 workers） |
 
-资源是用上游描述 CSV 在本机离线构建的（见 §6 限制），未提交。训练启动后
-loss/CAE 均为有限值，无 NaN/OOM（batch 2 + alloc conf）。预计单卡 80 epoch
-需要数十小时到数天（CSL-Daily 数据量与 IO 明显更大），结果完成后补充 WER 表。
+- 复现启动：`bash script/run_hst_experiments.sh`（可用 `WORK_ROOT` / `GPUS` 覆盖）。
+- 资源是用上游描述 CSV 在本机离线构建的（见 §7 限制），未提交。
+- 训练启动后 loss/CAE 均为有限值，无 NaN/OOM（batch 2 + alloc conf）。
+- 三个训练并行共享同一块数据盘，IO/算力互相竞争；80 epoch 预计需要数天到
+  一周以上（CSL-Daily 数据量最大）。首个 epoch 的 dev/test WER 出来后继续补充。
 
 ## 7. 限制与待办
 

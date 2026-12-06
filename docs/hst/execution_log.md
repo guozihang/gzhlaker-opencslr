@@ -30,7 +30,14 @@
 - **下一项最小可执行任务**：
   - 监控三个训练的首个 dev/test WER；异常时保存日志并排查
   - 完成后汇总 HST 与 CorrNet 的 dev/test WER、样本覆盖率与训练成本
-- **主动开发时间 / GPU 运行时间**：约 1 小时；GPU 三卡并行运行中
+- **主动开发时间 / GPU 运行时间**：约 1.5 小时；GPU 三卡并行运行中
+- **补充（同日）**：
+  - 三训练并行时 CSL-Daily 被 IO 拖慢到 ~4.5 h/epoch，已重启为 32 workers +
+    prefetch 4 + eval workers 8（主进程 PID 3094344），观测约 1.1 it/s。
+  - 测试了 cuDNN 开关：默认关闭 / `OPENCSLR_CUDNN=1` 在当前数据管线下吞吐
+    基本相同（约 1.1 it/s），因此默认仍关闭以保持历史确定性行为。
+  - 启动脚本：`script/run_hst_experiments.sh`；当前 ETA 数天（受共享盘 IO 与
+    单卡 3D CorrNet 计算限制）。
 
 ## 2026-12-06
 
