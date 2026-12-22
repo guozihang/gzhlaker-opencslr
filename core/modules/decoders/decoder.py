@@ -29,9 +29,14 @@ class Decoder(object):
         self.i2g_dict = dict((v[0], k) for k, v in gloss_dict.items())
         self.search_mode = args.get("decode_mode", "beam")
         self.blank_id = blank_id
+        self.beam_width = int(args.get("beam_width", 10))
+        if self.beam_width <= 0:
+            raise ValueError(
+                "beam_width 必须为正整数,收到 {!r}".format(self.beam_width))
         vocab = [chr(x) for x in range(20000, 20000 + num_classes)]
-        self.ctc_decoder = CTCBeamDecoder(vocab, beam_width=10, blank_id=blank_id,
-                                          num_processes=10)
+        self.ctc_decoder = CTCBeamDecoder(
+            vocab, beam_width=self.beam_width, blank_id=blank_id,
+            num_processes=10)
 
     def __call__(self, data):
         """Decode model output from the data dict.

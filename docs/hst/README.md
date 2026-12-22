@@ -102,16 +102,26 @@ PYTORCH_CUDA_ALLOC_CONF=max_split_size_mb:128
 | `hst_max_text_len` / `hst_text_dim` | 文本特征形状，默认 77 / 768 |
 | `hst_cae_mode` | `l1`（上游公开实现行为，默认）/ `paper` 或 `l1_l2`（逐层对比） |
 | `hst_mask_padded_l2` | 对补零二级节点做掩码（默认 true；更符合论文语义） |
-| `hst_decode_updated_logits` | 推理是否用更新后的 logits（默认 true，论文语义） |
-| `hst_ctc_on_updated` | SeqCTC 是否用更新后的 logits（默认 false，上游行为） |
+| `hst_decode_updated_logits` | 推理是否用更新后的 logits（默认 false，上游评估语义；见下方实测） |
+| `hst_ctc_on_updated` | SeqCTC 是否用更新后的 logits（默认 false，上游训练语义） |
+| `hst_update_mode` | `mul`（论文/上游 logits×W，默认）/ `add`（logits+scale×logW，诊断用） |
+| `hst_update_scale` | 推理端层次更新强度：1.0=α/α² 全量，0=原始 logits；仅在 decode updated 时生效 |
 | `hst_l2_projection_chunk` | 二级文本投影分块大小，控制显存 |
 
 `loss_weights` 中 `CAE` 对应跨模态对比损失（默认 0.0005，与上游配置一致）。
 
 ## 4. 与论文/上游实现的差异（完整列表见 `upstream_analysis.md`）
 
-- 上游评估使用原始 logits，层次更新只在训练时计算且不进入损失/解码；
-  本实现默认按论文用更新后的 logits 解码，并保留开关对照。
+- 上游评估使用原始 logits，层次更新只在训练时计算且不进入损失/解码。
+  本实现默认同样使用原始 logits：PHOENIX-2014 epoch21 同一 checkpoint 的
+  dev 实测为原始 logits **22.27%**、树更新后 logits **32.45%**。原因是 CTC
+  只在原始 logits 上训练，直接乘树系数会破坏分类器校准。若要按论文用
+  更新后的 logits，需同时设置 `hst_ctc_on_updated: true` 和
+  `hst_decode_updated_logits: true`（该组合尚未在本机验证）。
+- 推理端更新强度 `hst_update_scale` 在 epoch40 best checkpoint 上扫描
+  （dev）：0 → **19.39%**，0.05 → 19.55%，0.1 → 19.66%，0.2 → 20.13%，
+  1.0 → 27.31%。没有任何正收益，因此最终配置不做树更新推理；该结果也说明
+  当前资源的树搜索/文本对齐信号不足以直接作为 logits 先验。
 - 上游用 CLIP；本实现用论文指定的 BERT（本地离线缓存）。
 - 上游 CAE 实际只在一级节点做对比；本实现默认 `l1`，可选逐层。
 - 上游 CAE 额外加 LiftPool 正则；本实现不加（OpenCSLR CorrNet 用 MaxPool）。
@@ -137,19 +147,64 @@ python tests/test_training_control_integration.py
 loss 有限、CAE 有限、checkpoint 保存/加载成功、推理不依赖标签；
 dev/test WER 为随机模型水平（100%），不作指标。
 
-## 6. 当前训练任务（2026-12-06 启动）
+## 6. 当前训练任务（先在 PHOENIX-2014 上调通）
 
-| 数据集 | GPU | PID（主进程） | 日志 | 速率（观测） |
+| 数据集 | 状态 | GPU | PID（主进程） | 日志 |
 |---|---|---|---|---|
-| PHOENIX-2014 | 0 | 3073535 | `/sda/data/guozihang/work_dir/hst_phoenix2014/train.log` | ~0.4–0.7 it/s |
-| PHOENIX-2014T | 3 | 3074995 | `/sda/data/guozihang/work_dir/hst_phoenix2014t/train.log` | ~1.1 it/s |
-| CSL-Daily | 4 | 3094344 | `/sda/data/guozihang/work_dir/hst_csldaily/train.log` | ~1.1 it/s（32 workers） |
+| PHOENIX-2014（论文配方 + 修正文本特征） | 已完成 80 epoch，best epoch72 | — | — | `/sda/data/guozihang/work_dir/hst_paper_masked_phoenix2014/train_resume.log` |
+| PHOENIX-2014（论文语义 + lr1e-4） | 已暂停（epoch0 对照，checkpoint 保留） | — | — | `/sda/data/guozihang/work_dir/hst_paper_lr1e4_phoenix2014/train.log` |
+| PHOENIX-2014（旧论文配方） | 已停止（epoch67），best epoch60 | — | — | `/sda/data/guozihang/work_dir/hst_paper_phoenix2014/train.log` |
+| PHOENIX-2014（强初始化微调） | 已完成（20 epoch），best epoch18 | — | — | `/sda/data/guozihang/work_dir/hst_ft_phoenix2014/train.log` |
+| PHOENIX-2014（原始 logits 基线） | 已停止（epoch55），best epoch40 | — | — | `/sda/data/guozihang/work_dir/hst_phoenix2014/train_resume.log` |
+| PHOENIX-2014T（基线原始 logits） | 已完成 80 epoch，best epoch79 | — | — | `/sda/data/guozihang/work_dir/hst_base_phoenix2014t/train.log` |
+| CSL-Daily（基线原始 logits） | 已完成 80 epoch，best epoch74 | — | — | `/sda/data/guozihang/work_dir/hst_base_csldaily/train.log` |
 
-- 复现启动：`bash script/run_hst_experiments.sh`（可用 `WORK_ROOT` / `GPUS` 覆盖）。
+**最终结果（best dev checkpoint）**
+
+| 数据集 | 配置 | dev WER | test WER | 最优 epoch |
+|---|---|---:|---:|---:|
+| PHOENIX-2014 | 原始 logits 基线 | **19.39** | **19.94** | 40 |
+| PHOENIX-2014T | 原始 logits 基线 | **18.89** | **20.38** | 79 |
+| CSL-Daily | 原始 logits 基线 | **26.81** | **26.19** | 74 |
+| PHOENIX-2014 | 论文 masked 配方 | 20.87 | 21.34 | 72 |
+
+样本覆盖：PH 540/629、PHT 519/642、CD 1077/1176（dev/test），0 skip / 0 fail。
+
+- **调整后的策略**：PHOENIX-2014 论文配方已完整跑完 80 epoch（复现对照）；
+  论文语义在 PH 上 best 为 dev 20.87 / test 21.34（epoch72），仍低于原始
+  logits 基线的 19.39/19.94，因此后续 PHOENIX-2014T / CSL-Daily 使用
+  已验证的原始 logits 配置。基线队列 PID 2052021。
+- **PHOENIX-2014T 完成**：best dev **18.89%**（epoch79）/ test **20.38%**；
+  总耗时 56h47m；无 NaN/OOM。
+- **CSL-Daily 完成**：best dev **26.81%**（epoch74）/ test **26.19%**；
+  总耗时 149h55m；仅 1 次单 batch NaN 跳过。基线队列于 2026-12-20
+  14:32:59 全部结束。
+- **当前最好结果（原始 logits 基线）**：dev **19.39%**（epoch40）/
+  test **19.94%**。
+- **CLIP 备选**：本机 CLIP ViT-L/14-336 的 `pytorch_model.bin` 是损坏/未完成
+  的 zip，无法加载；其它用户目录下的 CLIP 权重未获授权/不可验证，不使用。
+- **文本特征修正**：原资源把 BERT padding 位置也平均进节点文本，削弱树
+  搜索；已改为按 attention_mask 逐位置平均，重建
+  `core/resources/hst/phoenix2014_masked`（形状/词表 hash 校验通过）。
+- **论文语义训练轨迹**：修正 padding 后 epoch1 dev 从旧特征 84.71% 降到
+  74.66%；继续到 epoch5/10/11/12 后已开始反超基线（46.23/38.05/37.09/
+  37.22 vs 基线 44.55/41.41/39.62/37.53）。中途曾按“首 epoch 偏高”暂停，
+  复查轨迹后已从 epoch11 best 续训，不再仅凭首个 epoch 停止。
+- **当前结论**：旧论文变体 best 仍低于原始 logits 基线
+  （21.30 / 21.59 vs **19.39**）；masked 版本的早期轨迹更好，需继续到
+  epoch40/60/80 判断。若最终仍低于 19.39，再考虑 CLIP 文本特征或三级
+  leaf/α³。
+- **历史对照**：旧论文配方（未修 padding）best dev 21.30 / test 21.62；
+  强初始化微调 best dev 21.59 / test 21.56；均未超过原始 logits 基线。
+- **树先验消融（baseline checkpoint，仅 dev）**：乘性 scale
+  0/0.05/0.1/0.2/1.0 = 19.39/19.55/19.66/20.13/27.31%；加性 log-prior
+  scale 1.0/2.0 = 19.57/20.05%。当前树先验没有正收益。
+- **为什么顺序执行**：共享机械盘 `/dev/sdb` 上三个 memmap 训练并行时，
+  顺序读基准只有 9.1 MB/s，磁盘 io_ticks 接近 100%，GPU 利用率约 0%。
+  单训练时磁盘读约 78 MB/s、GPU 利用率约 90%，稳态约 41 min/epoch。
+- GPU0 已被其他用户 VLLM 占用，训练使用 GPU3；PHT / CSL-Daily 将沿用
+  最终选定的配置。
 - 资源是用上游描述 CSV 在本机离线构建的（见 §7 限制），未提交。
-- 训练启动后 loss/CAE 均为有限值，无 NaN/OOM（batch 2 + alloc conf）。
-- 三个训练并行共享同一块数据盘，IO/算力互相竞争；80 epoch 预计需要数天到
-  一周以上（CSL-Daily 数据量最大）。首个 epoch 的 dev/test WER 出来后继续补充。
 
 ## 7. 限制与待办
 

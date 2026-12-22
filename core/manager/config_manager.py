@@ -36,6 +36,7 @@ class ConfigManager:
             "hst_resource_dir", "hst_alpha", "hst_max_text_len", "hst_text_dim",
             "hst_cae_mode", "hst_mask_padded_l2", "hst_decode_updated_logits",
             "hst_ctc_on_updated", "hst_l2_projection_chunk",
+            "hst_update_scale", "hst_update_mode", "beam_width",
         },
         "feeder_args": {
             "mode", "datatype", "num_gloss", "drop_ratio", "frame_interval",
@@ -64,6 +65,8 @@ class ConfigManager:
             "hst_max_text_len": int, "hst_text_dim": int, "hst_cae_mode": str,
             "hst_mask_padded_l2": bool, "hst_decode_updated_logits": bool,
             "hst_ctc_on_updated": bool, "hst_l2_projection_chunk": int,
+            "hst_update_scale": (int, float), "hst_update_mode": str,
+            "beam_width": int,
         },
         "feeder_args": {
             "mode": str, "datatype": str, "num_gloss": int, "drop_ratio": (int, float),

@@ -267,21 +267,34 @@ def resolve_text_encoder(name_or_path, max_text_len):
 
 @torch.no_grad()
 def encode_node_texts(tokenizer, model, sentences_list, max_text_len, device, batch_size):
-    """每个节点: 多条描述的 token 特征先按句平均,展平为 [max_text_len*hidden]。"""
+    """每个节点: 对有效 token 做逐位置 attention-mask 平均,保持 77×768 契约。
+
+    BERT 在 padding 位置的输出不是 0,直接 ``hidden.mean(0)`` 会把 padding
+    混进节点文本特征。这里按 attention_mask 只累加有效 token,再除以每个
+    位置的句子计数;某个位置在所有句子里都无效时输出 0。
+    """
     outputs = []
     for sentences in sentences_list:
         if not sentences:
             outputs.append(torch.zeros(max_text_len * model.config.hidden_size, dtype=torch.half))
             continue
-        features = []
+        summed = None
+        counts = None
         for start in range(0, len(sentences), batch_size):
             batch = sentences[start:start + batch_size]
             tokens = tokenizer(
                 batch, padding="max_length", max_length=max_text_len,
                 truncation=True, return_tensors="pt").to(device)
             hidden = model(tokens.input_ids, attention_mask=tokens.attention_mask)[0]
-            features.append(hidden.mean(dim=0))  # 句级平均 -> [T, D]
-        node_feature = torch.stack(features, dim=0).mean(dim=0)  # 节点内多句平均
+            mask = tokens.attention_mask.unsqueeze(-1).to(hidden.dtype)
+            if summed is None:
+                summed = torch.zeros(max_text_len, hidden.shape[-1],
+                                     dtype=hidden.dtype, device=hidden.device)
+                counts = torch.zeros(max_text_len, 1, dtype=hidden.dtype,
+                                     device=hidden.device)
+            summed = summed + (hidden * mask).sum(dim=0)        # [T, D]
+            counts = counts + mask.sum(dim=0)                   # [T, 1]
+        node_feature = summed / counts.clamp(min=1.0)           # [T, D]
         outputs.append(node_feature.reshape(-1).half().cpu())
     return outputs
 

@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# 启动三个数据集的 HST 实验（每张卡一个训练）。
+# 启动三个数据集的 HST 实验（每张卡一个训练，并行）。
+#
+# 注意：共享机械盘上并行训练会打满随机读 IO、拖慢全部训练；数据在共享盘时
+# 优先使用顺序队列 script/run_hst_sequential.sh。仅当数据已迁移到本地 SSD
+# 等高速存储时再使用本脚本并行启动。
 #
 # 前置：
 #   - core/resources/hst/{phoenix2014,phoenix2014-T,CSL-Daily} 已由

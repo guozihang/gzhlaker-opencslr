@@ -158,6 +158,51 @@ def test_hierarchical_update_and_cae():
     print("[OK] hierarchical updating (alpha ratios) and finite CAE")
 
 
+def test_update_scale_interpolates_from_original_logits():
+    with tempfile.TemporaryDirectory() as root:
+        _make_resources(root)
+        data = _data()
+        original = data[Keys.SEQUENCE_LOGITS].clone()
+
+        alignment0 = HSTAlignment(_args(root, hst_update_scale=0.0), GLOSS_DICT)
+        out0 = alignment0(data)
+        assert torch.allclose(out0[Keys.HST_UPDATED_LOGITS], original), \
+            "scale=0 时应退化为原始 logits"
+
+        alignment5 = HSTAlignment(_args(root, hst_update_scale=0.5), GLOSS_DICT)
+        out5 = alignment5(_data())
+        ratios = (out5[Keys.HST_UPDATED_LOGITS] / original).reshape(-1)
+        allowed = {1.0, 1.25, 1.625}
+        for value in ratios.tolist():
+            assert any(abs(value - a) < 1e-5 for a in allowed), value
+        assert any(abs(value - 1.625) < 1e-5 for value in ratios.tolist())
+
+        alignment_add = HSTAlignment(
+            _args(root, hst_update_mode="add", hst_update_scale=1.0), GLOSS_DICT)
+        out_add = alignment_add(_data())
+        delta = (out_add[Keys.HST_UPDATED_LOGITS] - original).reshape(-1)
+        allowed_add = {0.0, float(torch.log(torch.tensor(1.5))),
+                       float(torch.log(torch.tensor(2.25)))}
+        for value in delta.tolist():
+            assert any(abs(value - a) < 1e-5 for a in allowed_add), value
+        assert any(abs(value - allowed_add_max) < 1e-5
+                   for value in delta.tolist() for allowed_add_max in [max(allowed_add)])
+
+        try:
+            HSTAlignment(_args(root, hst_update_scale=-0.1), GLOSS_DICT)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("负的 hst_update_scale 应报错")
+        try:
+            HSTAlignment(_args(root, hst_update_mode="bad"), GLOSS_DICT)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("非法的 hst_update_mode 应报错")
+    print("[OK] update scale/mode interpolate and reject invalid values")
+
+
 def test_cae_l2_padding_does_not_produce_nan():
     """二级节点补零(-inf)时,0×(-inf) 不能污染对比损失。"""
     with tempfile.TemporaryDirectory() as root:
@@ -258,7 +303,8 @@ def test_registry_and_config_schema():
     from manager.config_manager import ConfigManager
     schema = ConfigManager.KNOWN_NESTED_KEYS["model_args"]
     for key in ("hst_resource_dir", "hst_alpha", "hst_cae_mode",
-                "hst_decode_updated_logits", "hst_ctc_on_updated"):
+                "hst_decode_updated_logits", "hst_ctc_on_updated",
+                "hst_update_scale", "hst_update_mode"):
         assert key in schema, key
     assert "CAE" in ConfigManager.KNOWN_NESTED_KEYS["loss_weights"]
     print("[OK] HST registered and config schema extended")
@@ -267,6 +313,7 @@ def test_registry_and_config_schema():
 if __name__ == "__main__":
     test_resource_validation_rejects_wrong_hash()
     test_hierarchical_update_and_cae()
+    test_update_scale_interpolates_from_original_logits()
     test_cae_l2_padding_does_not_produce_nan()
     test_cae_ignores_padded_frames()
     test_buffers_not_in_state_dict_and_roundtrip()

@@ -33,6 +33,16 @@ _corrnet_optimizer_args: &corrnet_optimizer_args
   start_epoch: 0
   nesterov: False
 
+# 论文 HST 设置:初始 lr 0.001、weight decay 0.001,第 40/60 epoch 除以 5
+_hst_paper_optimizer_args: &hst_paper_optimizer_args
+  optimizer: Adam
+  base_lr: 0.001
+  step: [40, 60]
+  learning_ratio: 1
+  weight_decay: 0.001
+  start_epoch: 0
+  nesterov: False
+
 _common_experiment: &common_experiment
   feeder: dataset.dataloader_video.VideoDataset
   phase: train
@@ -107,6 +117,105 @@ hst_csldaily:
   dataset: CSL-Daily
   work_dir: ./work_dir/hst_csldaily/
   device: 0
+
+hst_paper_phoenix2014:
+  <<: *common_experiment
+  network: hst_paper_phoenix2014
+  dataset: phoenix2014
+  work_dir: /sda/data/guozihang/work_dir/hst_paper_phoenix2014/
+  device: 3
+  optimizer_args: *hst_paper_optimizer_args
+
+# 从原始 logits 的 best 权重出发,用论文的 updated-CTC/逐层 CAE 做微调。
+# lr 从论文的 1e-3 降到 1e-4,避免强语义切换把已收敛权重带崩。
+hst_ft_phoenix2014:
+  <<: *common_experiment
+  network: hst_paper_phoenix2014
+  dataset: phoenix2014
+  work_dir: /sda/data/guozihang/work_dir/hst_ft_phoenix2014/
+  device: 3
+  num_epoch: 20
+  optimizer_args:
+    optimizer: Adam
+    base_lr: 0.0001
+    step: [40, 60]
+    learning_ratio: 1
+    weight_decay: 0.0001
+    start_epoch: 0
+    nesterov: False
+
+hst_paper_phoenix2014t:
+  <<: *common_experiment
+  network: hst_paper_phoenix2014t
+  dataset: phoenix2014-T
+  work_dir: /sda/data/guozihang/work_dir/hst_paper_phoenix2014t/
+  device: 3
+  optimizer_args: *hst_paper_optimizer_args
+
+hst_paper_masked_phoenix2014:
+  <<: *common_experiment
+  network: hst_paper_masked_phoenix2014
+  dataset: phoenix2014
+  work_dir: /sda/data/guozihang/work_dir/hst_paper_masked_phoenix2014/
+  device: 3
+  optimizer_args: *hst_paper_optimizer_args
+
+# 论文贡献不变,但 lr/wd 使用作者公开配置的 1e-4(论文正文 1e-3 早期失稳)
+hst_paper_lr1e4_phoenix2014:
+  <<: *common_experiment
+  network: hst_paper_masked_phoenix2014
+  dataset: phoenix2014
+  work_dir: /sda/data/guozihang/work_dir/hst_paper_lr1e4_phoenix2014/
+  device: 3
+  optimizer_args:
+    optimizer: Adam
+    base_lr: 0.0001
+    step: [40, 60]
+    learning_ratio: 1
+    weight_decay: 0.0001
+    start_epoch: 0
+    nesterov: False
+
+hst_paper_masked_phoenix2014t:
+  <<: *common_experiment
+  network: hst_paper_masked_phoenix2014t
+  dataset: phoenix2014-T
+  work_dir: /sda/data/guozihang/work_dir/hst_paper_masked_phoenix2014t/
+  device: 3
+  optimizer_args: *hst_paper_optimizer_args
+
+hst_paper_masked_csldaily:
+  <<: *common_experiment
+  network: hst_paper_masked_csldaily
+  dataset: CSL-Daily
+  work_dir: /sda/data/guozihang/work_dir/hst_paper_masked_csldaily/
+  device: 3
+  optimizer_args: *hst_paper_optimizer_args
+
+# 指标优先:后续数据集使用已验证优于论文语义的原始 logits 配置
+hst_base_phoenix2014t:
+  <<: *common_experiment
+  network: hst_phoenix2014t
+  dataset: phoenix2014-T
+  work_dir: /sda/data/guozihang/work_dir/hst_base_phoenix2014t/
+  device: 3
+  optimizer_args: *common_optimizer_args
+
+hst_base_csldaily:
+  <<: *common_experiment
+  network: hst_csldaily
+  dataset: CSL-Daily
+  work_dir: /sda/data/guozihang/work_dir/hst_base_csldaily/
+  device: 3
+  optimizer_args: *common_optimizer_args
+
+hst_paper_csldaily:
+  <<: *common_experiment
+  network: hst_paper_csldaily
+  dataset: CSL-Daily
+  work_dir: /sda/data/guozihang/work_dir/hst_paper_csldaily/
+  device: 3
+  optimizer_args: *hst_paper_optimizer_args
 
 vac:
   <<: *common_experiment

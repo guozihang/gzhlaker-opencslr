@@ -116,6 +116,16 @@ class HSTAlignment(nn.Module):
         self.cae_mode = str(args.get("hst_cae_mode", "l1"))
         self.mask_padded_l2 = bool(args.get("hst_mask_padded_l2", True))
         self.l2_projection_chunk = int(args.get("hst_l2_projection_chunk", 16))
+        # 层次更新方式/强度:mul 为论文/上游的 logits×W;add 为
+        # logits + scale×log(W)(更稳的概率先验形式);scale=0 均退化为原始 logits。
+        self.update_mode = str(args.get("hst_update_mode", "mul"))
+        self.update_scale = float(args.get("hst_update_scale", 1.0))
+        if self.update_mode not in ("mul", "add"):
+            raise ValueError(
+                "hst_update_mode 只支持 mul / add,收到 {!r}".format(self.update_mode))
+        if self.update_scale < 0:
+            raise ValueError(
+                "hst_update_scale 必须 >= 0,收到 {!r}".format(self.update_scale))
         if self.cae_mode not in ("l1", "paper", "l1_l2"):
             raise ValueError(
                 "hst_cae_mode 只支持 l1 / paper / l1_l2,收到 {!r}".format(self.cae_mode))
@@ -232,8 +242,16 @@ class HSTAlignment(nn.Module):
         sim1, l1_idx, sim2, l2_idx = self._search(visual_flat, dtype)
 
         up_row = self.resources.up[l1_idx, l2_idx].to(dtype)  # [TB, N]
-        updated = (logits.reshape(temp * batch, -1) * up_row).reshape(
-            temp, batch, -1)
+        flat_logits = logits.reshape(temp * batch, -1)
+        if self.update_mode == "mul":
+            if self.update_scale != 1.0:
+                # 从 1 向 α/α² 插值;scale=0 时恒等为原始 logits。
+                up_row = 1.0 + self.update_scale * (up_row - 1.0)
+            updated = (flat_logits * up_row).reshape(temp, batch, -1)
+        else:
+            # 概率乘 W 等价于 logits 加 log(W);非成员 log(1)=0。
+            bias = self.update_scale * torch.log(up_row)
+            updated = (flat_logits + bias).reshape(temp, batch, -1)
 
         data[Keys.HST_ORIGINAL_LOGITS] = logits
         data[Keys.HST_UPDATED_LOGITS] = updated

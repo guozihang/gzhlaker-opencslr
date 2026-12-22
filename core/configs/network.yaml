@@ -75,13 +75,33 @@ _hst_model_args: &hst_model_args
   # l1: 只在一级节点做对比(上游公开实现行为);paper/l1_l2: 逐层对比
   hst_cae_mode: l1
   hst_mask_padded_l2: true
-  hst_decode_updated_logits: true
+  # 与上游公开代码一致:CTC 训练和评估都使用原始 logits。
+  # PHOENIX-2014 epoch21 同一 checkpoint 的 dev 实测:
+  # 原始 logits 22.27%,树更新后 logits 32.45%。更新后的 logits 未参与 CTC
+  # 训练,直接乘树系数会破坏分类器校准,因此默认关闭;论文语义可同时设置
+  # hst_ctc_on_updated: true 与 hst_decode_updated_logits: true。
+  hst_decode_updated_logits: false
   hst_ctc_on_updated: false
+  # 推理端层次更新方式/强度:mul=logits×W(论文/上游),add=logits+scale×log(W);
+  # scale=0 退化为原始 logits。仅在 hst_decode_updated_logits=true 时生效。
+  hst_update_mode: mul
+  hst_update_scale: 1.0
+  # CTC beam search 宽度;解码端可调
+  beam_width: 10
   hst_l2_projection_chunk: 16
 
 _hst_loss: &hst_loss
   <<: *common_ctc_loss
   CAE: 0.0005
+
+# 论文训练/推理语义:SeqCTC 和 CTC 解码都使用树更新后的 logits,
+# 对比损失逐层计算(paper=l1+l2)。超参由 exp 的 _hst_paper_optimizer_args 提供。
+_hst_paper_model_args: &hst_paper_model_args
+  <<: *hst_model_args
+  hst_cae_mode: paper
+  hst_decode_updated_logits: true
+  hst_ctc_on_updated: true
+  hst_update_scale: 1.0
 
 hst:
   model: hst
@@ -105,6 +125,55 @@ hst_csldaily:
   model_args:
     <<: *hst_model_args
     hst_resource_dir: ./resources/hst/CSL-Daily
+  loss_weights: *hst_loss
+
+hst_paper_phoenix2014:
+  model: hst
+  decode_mode: beam
+  model_args:
+    <<: *hst_paper_model_args
+    hst_resource_dir: ./resources/hst/phoenix2014
+  loss_weights: *hst_loss
+
+hst_paper_phoenix2014t:
+  model: hst
+  decode_mode: beam
+  model_args:
+    <<: *hst_paper_model_args
+    hst_resource_dir: ./resources/hst/phoenix2014-T
+  loss_weights: *hst_loss
+
+hst_paper_csldaily:
+  model: hst
+  decode_mode: beam
+  model_args:
+    <<: *hst_paper_model_args
+    hst_resource_dir: ./resources/hst/CSL-Daily
+  loss_weights: *hst_loss
+
+# PHOENIX-2014 BERT 文本特征已改为 attention-mask 平均后重建的资源
+hst_paper_masked_phoenix2014:
+  model: hst
+  decode_mode: beam
+  model_args:
+    <<: *hst_paper_model_args
+    hst_resource_dir: ./resources/hst/phoenix2014_masked
+  loss_weights: *hst_loss
+
+hst_paper_masked_phoenix2014t:
+  model: hst
+  decode_mode: beam
+  model_args:
+    <<: *hst_paper_model_args
+    hst_resource_dir: ./resources/hst/phoenix2014-T_masked
+  loss_weights: *hst_loss
+
+hst_paper_masked_csldaily:
+  model: hst
+  decode_mode: beam
+  model_args:
+    <<: *hst_paper_model_args
+    hst_resource_dir: ./resources/hst/CSL-Daily_masked
   loss_weights: *hst_loss
 
 vac:
