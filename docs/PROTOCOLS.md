@@ -15,6 +15,10 @@
 - **cuDNN**:`deterministic=True` 时启用确定性模式并关闭 benchmark
 - **DataLoader**:worker 通过 `seed_worker` 获得确定性种子
 - **断点续训**:RNG 状态随 checkpoint 一起保存/恢复
+- **调用时序（快照的实际行为）**:`main.py` 先调用
+  `ModuleManager.init()`，之后才在 `ExperimentManager.init()` 里
+  `init_seed()`。因此同一个 `random_seed` 不能保证模型初始权重相同；
+  快照中的单种子结果也不构成种子间可重复性的证据。
 
 > 单种子结果用于**确定性复现**与**系统对比**,不用于估计方差、统计显著性
 > 或置信区间。
@@ -36,15 +40,15 @@
 - **来源**:每个数据集一份 `gloss_dict.npy`,路径由 `dataset.yaml` 的
   `dict_path` 指定(如 `./preprocess/phoenix2014/gloss_dict.npy`)
 - **特殊符号**:CTC blank 为 index `0`
-- **类别数**:`model_args.num_classes` 必须等于
-  `len(gloss_dict) + 1`。该一致性由 `DatasetManager` 读表后校验,不一致直接报错
+- **类别数**:`DatasetManager` 读入 `gloss_dict` 后把 `model_args.num_classes`
+  设为 `len(gloss_dict) + 1`。数据集节里的占位值不决定最终类别数。
 - **可比性**:同一数据集下所有模型必须使用同一份 `gloss_dict.npy`,换词表
   即作废跨模型对比
 
 ## 4. 解码
 
 - **配置项**:`decode_mode`,写在 `configs/network.yaml` 的网络节里
-  (`greedy` 或 `beam`),默认 `beam`
+  (`greedy` 或 `beam`);本快照随附的网络节都写为 `beam`
 - **greedy**:逐步 argmax 后按 CTC 规则合并重复与 blank
 - **beam**:CTC prefix beam search,beam 宽度由解码器自身参数决定
 - **结果标注**:解码设置会写进 `decoder` 字段,必须随结果一起报告
@@ -62,7 +66,8 @@
 
 每次评测记录总样本数、成功数、跳过数(数据缺失等)与失败数。
 
-- **阈值**:`SKIP_RATE_THRESHOLD = 0.05`。跳过率 > 5% 的实验标记为 `invalid`
+- **阈值**:`unprocessed_rate = (skipped + failed) / total`。这个合计比例
+  超过 5% 时,实验标记为 `invalid`
 - **理由**:否则 WER 会因为少算了一批难样本而虚高
 
 跳过率只在同一份样本集内可比,因此跨模型比较时应确认各实验的
@@ -70,10 +75,12 @@
 
 ## 7. 结果落盘
 
-评测结束时在 `work_dir` 写两个文件:
+评测结束时,每个分割都在 `work_dir` 写入
+`experiment_result_{split}.json`(dev 为 `experiment_result_dev.json`)。当
+test 分割的评估带有 `authoritative=True`(权威结果与留存的 best 权重对应)
+时,还会额外写一份 `experiment_result.json`。
 
-**`experiment_result.json`**(test) / **`experiment_result_dev.json`**(dev)
-——由 `utils/experiment_result.py` 的 `ExperimentResult` 序列化:
+这些结果文件由 `utils/experiment_result.py` 的 `ExperimentResult` 序列化:
 
 ```json
 {

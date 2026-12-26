@@ -1,5 +1,11 @@
 # HST-CSLR 集成：来源与许可清单（Phase 0）
 
+> **Historical record (2026-12-05, Phase 0).** Resource inventories and
+> environment observations below are dated. They are not the current run
+> status; the final runs and their results are in
+> [README.md](README.md), and the paper supplement is authoritative for
+> reported numbers and coverage.
+
 **核查日期**：2026-12-05
 **任务**：KR1.1 集成 Hierarchical Sub-action Tree (HST-CSLR)
 **执行分支**：`feat/hst-cslr`

@@ -1,34 +1,42 @@
-# HST-CSLR 集成（OpenCSLR 扩展）
+# HST-CSLR integration (OpenCSLR extension)
 
-本目录记录在 OpenCSLR 中集成 ICME 2025 **Hierarchical Sub-action Tree (HST-CSLR)**
-的实现、来源核查与复现状态。
+This directory records the independent implementation of **Hierarchical
+Sub-action Tree (HST-CSLR)** on the OpenCSLR CorrNet backbone, the differences
+from the upstream paper/code, and the final run record.
 
-- **实现方式**：独立实现（上游仓库无许可，未复制任何上游代码/资源/权重）。
-- **基线**：OpenCSLR CorrNet（ResNet18 + 时序卷积 + BiLSTM + CTC/蒸馏）。
-- **当前状态**：代码、配置、资源构建器与测试完成；用 fallback 描述跑通了
-  1-epoch 训练/评估/保存/加载冒烟。**尚未产出论文级 WER**（见“限制”）。
+- **Implementation:** independent reimplementation; the upstream repository has
+  no license, so no upstream code, resource, or weight is copied into this
+  repository.
+- **Backbone:** OpenCSLR CorrNet (ResNet18 + temporal convolution + BiLSTM +
+  CTC/distillation).
+- **Status:** implementation, configs, resource builder, and tests are present.
+  Four final training runs were recorded (table below). The code here is the
+  one used for those runs; the later edits in this snapshot are documentation
+  corrections only.
 
-## 1. 代码位置
+## 1. Code locations
 
-| 文件 | 作用 |
+| File | Purpose |
 |---|---|
-| `core/models/hst.py` | HST 模型：资源 bank、树搜索、层次更新、CAE 损失、解码选择 |
-| `core/utils/hst_resources.py` | 资源形状/词表 hash 校验与加载 |
-| `script/build_hst_resources.py` | 独立资源构建器（TF-IDF + KMeans + 离线 BERT） |
-| `core/configs/network.yaml` | `hst` 网络节 |
-| `core/configs/exp.yaml` | `hst_phoenix2014` 实验节 |
-| `core/tests/test_hst.py` | 资源/更新/CAE/padding/保存恢复/推理无标签依赖测试 |
-| `docs/hst/source_manifest.md` | 版本、环境、许可与资源清单 |
-| `docs/hst/upstream_analysis.md` | 论文/上游实现差异与设计 |
+| `core/models/hst.py` | HST model: resource bank, tree search, hierarchy update, CAE loss, decoding choice |
+| `core/utils/hst_resources.py` | Resource shape/vocabulary hash checks and loading |
+| `script/build_hst_resources.py` | Resource builder (TF-IDF + KMeans + offline BERT) |
+| `core/configs/network.yaml` | HST network sections |
+| `core/configs/exp.yaml` | HST experiment sections |
+| `core/tests/test_hst.py` | Resource/update/CAE/padding/save-restore/inference tests |
+| `docs/hst/source_manifest.md` | Historical source/environment and resource inventory (dated Phase 0 record) |
+| `docs/hst/upstream_analysis.md` | Paper/upstream implementation differences and design |
+| `docs/hst/execution_log.md` | Dated chronological run/decision record |
 
-## 2. 构建资源
+## 2. Resources
 
-训练/推理只读资源文件，不联网。资源目录需包含 `l1.pt`、`l2.pt`、
-`up_matrix.pt`、`ls_matrix.pt`、`ls_l2_matrix.pt`、`manifest.json`。
+Training and inference read the following files from the resource directory:
+`l1.pt`, `l2.pt`, `up_matrix.pt`, `ls_matrix.pt`, `ls_l2_matrix.pt`, and
+`manifest.json`. They are **not committed**. The resources used for the
+reported runs were built on the original server from the upstream description
+CSV (local use only; licensing is unresolved — see §5).
 
-### 2.1 用自有描述（正式实验）
-
-描述文件支持 JSONL（推荐）或 CSV：
+Description input supports JSONL or CSV:
 
 ```jsonl
 {"gloss": "A", "sentences": ["Point to the side with your index finger.", "..."]}
@@ -40,8 +48,11 @@ sentence,word_index
 "Point to the side with your index finger.",0
 ```
 
-`word_index` 为 0-based gloss 序号（blank 不在描述中；矩阵构建时自动 +1）。
-所有 gloss 都必须有描述，否则构建失败（`--allow-missing` 仅用于冒烟）。
+`word_index` is the 0-based gloss index (the CTC blank is not in the
+description; matrices add it automatically). Without `--allow-missing`, every
+gloss must have a description. `--fallback` builds a template description for
+smoke tests only; its manifest marks it as non-semantic and its WER must not be
+reported as a paper result.
 
 ```bash
 python script/build_hst_resources.py \
@@ -50,170 +61,123 @@ python script/build_hst_resources.py \
   --output-dir core/resources/hst/phoenix2014
 ```
 
-文本编码器默认使用本地缓存的 `bert-base-uncased`（离线，77 token，768 维），
-与论文一致；上游实现实际用 CLIP（本机权重缺失，不使用）。
+The text encoder is the paper's `bert-base-uncased` (77 tokens, 768 dims), read
+from the local cache for these runs; the upstream implementation uses CLIP.
+See `docs/hst/source_manifest.md` for the resource paths and terms; that file
+is a historical inventory, not a driver script.
 
-### 2.2 fallback（仅冒烟/单测）
+## 3. Final runs and results
 
-```bash
-python script/build_hst_resources.py --dataset phoenix2014 --fallback \
-  --max-l2-clusters 8 \
-  --output-dir work_dir/hst_resources/phoenix2014_fallback
-```
+The four final runs below use one seed per dataset. `--exp` values come from
+`core/configs/exp.yaml`.
 
-manifest 会标记 `description_source=fallback-template`，模型加载时会发出警告；
-**不得用于论文指标**。
+| Dataset | Configuration | `--exp` | Network | Best epoch | Dev / Test WER |
+|---|---|---|---|---:|---:|
+| PHOENIX-2014 | Raw logits | `hst_phoenix2014` | `hst` | 40 | 19.39 / 19.94 |
+| PHOENIX-2014T | Raw logits | `hst_base_phoenix2014t` | `hst_phoenix2014t` | 79 | 18.89 / 20.38 |
+| CSL-Daily | Raw logits | `hst_base_csldaily` | `hst_csldaily` | 74 | 26.81 / 26.19 |
+| PHOENIX-2014 | Masked | `hst_paper_masked_phoenix2014` | `hst_paper_masked_phoenix2014` | 72 | 20.87 / 21.34 |
 
-## 3. 训练 / 测试
+Sample coverage for the raw runs was 540/629 (PHOENIX-2014), 519/642
+(PHOENIX-2014T), and 1,077/1,176 (CSL-Daily) on dev/test with zero skipped and
+zero failed samples. The signed test gaps versus the cited references are
++1.74, +1.28, −1.21, and +3.14 respectively. The full historical table with
+dev and test gaps and run records is in the supplement.
 
-三个数据集都已配置：
-
-| 实验名 | 数据集 | 资源目录（相对 `core/`） |
-|---|---|---|
-| `hst_phoenix2014` | PHOENIX-2014 | `./resources/hst/phoenix2014` |
-| `hst_phoenix2014t` | PHOENIX-2014T | `./resources/hst/phoenix2014-T` |
-| `hst_csldaily` | CSL-Daily | `./resources/hst/CSL-Daily` |
+Reported commands (use the matching `--exp` and output directory for each row):
 
 ```bash
 cd core
-python main.py --config configs/exp.yaml --exp hst_phoenix2014 --phase train
-python main.py --config configs/exp.yaml --exp hst_phoenix2014t --phase train
-python main.py --config configs/exp.yaml --exp hst_csldaily --phase train
+export WANDB_MODE=disabled
+export PYTORCH_CUDA_ALLOC_CONF=max_split_size_mb:128
+
+python main.py --config configs/exp.yaml --exp hst_phoenix2014 \
+    --device 0 --random-seed 0 --work-dir ./work_dir/hst_phoenix2014
 
 python main.py --config configs/exp.yaml --exp hst_phoenix2014 --phase test \
-    --load-weights <checkpoint>
+    --load-weights ./work_dir/hst_phoenix2014/_best_model.pt \
+    --device 0 --work-dir ./work_dir/hst_phoenix2014_eval
 ```
 
-批量 2 + 长序列在 24GB 卡上需要设置：
+For evaluation on the other datasets use their own section
+(`hst_base_phoenix2014t`, `hst_base_csldaily`), dataset, checkpoint, and work
+directory. The other `hst_*` sections in `exp.yaml` are development
+explorations and are not part of the paper's final table. See
+[../REPRODUCTION.md](../REPRODUCTION.md) for the general evaluation path.
 
-```bash
-PYTORCH_CUDA_ALLOC_CONF=max_split_size_mb:128
-```
+## 4. Configuration and differences from the upstream implementation
 
-否则 CorrNet 相关性模块可能因显存碎片 OOM。
+The main model flags (in `model_args`) are:
 
-资源目录都相对 `core/`；也可用 `--model-args` 覆盖。
-
-### 3.1 关键配置
-
-| 配置 | 含义 |
+| Flag | Meaning / final setting |
 |---|---|
-| `hst_alpha` | 层次更新系数；资源 manifest 内也记录，二者必须一致 |
-| `hst_max_text_len` / `hst_text_dim` | 文本特征形状，默认 77 / 768 |
-| `hst_cae_mode` | `l1`（上游公开实现行为，默认）/ `paper` 或 `l1_l2`（逐层对比） |
-| `hst_mask_padded_l2` | 对补零二级节点做掩码（默认 true；更符合论文语义） |
-| `hst_decode_updated_logits` | 推理是否用更新后的 logits（默认 false，上游评估语义；见下方实测） |
-| `hst_ctc_on_updated` | SeqCTC 是否用更新后的 logits（默认 false，上游训练语义） |
-| `hst_update_mode` | `mul`（论文/上游 logits×W，默认）/ `add`（logits+scale×logW，诊断用） |
-| `hst_update_scale` | 推理端层次更新强度：1.0=α/α² 全量，0=原始 logits；仅在 decode updated 时生效 |
-| `hst_l2_projection_chunk` | 二级文本投影分块大小，控制显存 |
+| `hst_alpha` | Hierarchy update coefficient; must agree with the resource manifest (1.5) |
+| `hst_max_text_len`, `hst_text_dim` | Text feature shape (77 / 768) |
+| `hst_cae_mode` | `l1` (default, upstream behaviour) or `paper` / `l1_l2` |
+| `hst_mask_padded_l2` | Mask padded level-2 nodes (true) |
+| `hst_decode_updated_logits` | Decode with updated logits; `false` for the three raw runs, `true` for the masked PHOENIX-2014 run |
+| `hst_ctc_on_updated` | Use updated logits for SeqCTC; same split as above |
+| `hst_update_mode` | `mul` (default, logits × W) or `add` (diagnostic) |
+| `hst_update_scale` | Inference update strength; 0 = original logits |
+| `hst_l2_projection_chunk` | Level-2 text projection chunk size (16) |
 
-`loss_weights` 中 `CAE` 对应跨模态对比损失（默认 0.0005，与上游配置一致）。
+The CAE loss weight in the final configurations is 0.0005. The three raw runs
+use the original logits for both CTC and decoding. The masked PHOENIX-2014
+configuration turns on both updated-logit flags and uses the attention-masked,
+rebuilt text features.
 
-## 4. 与论文/上游实现的差异（完整列表见 `upstream_analysis.md`）
+Key differences from the upstream paper/code (complete list in
+`upstream_analysis.md`):
 
-- 上游评估使用原始 logits，层次更新只在训练时计算且不进入损失/解码。
-  本实现默认同样使用原始 logits：PHOENIX-2014 epoch21 同一 checkpoint 的
-  dev 实测为原始 logits **22.27%**、树更新后 logits **32.45%**。原因是 CTC
-  只在原始 logits 上训练，直接乘树系数会破坏分类器校准。若要按论文用
-  更新后的 logits，需同时设置 `hst_ctc_on_updated: true` 和
-  `hst_decode_updated_logits: true`（该组合尚未在本机验证）。
-- 推理端更新强度 `hst_update_scale` 在 epoch40 best checkpoint 上扫描
-  （dev）：0 → **19.39%**，0.05 → 19.55%，0.1 → 19.66%，0.2 → 20.13%，
-  1.0 → 27.31%。没有任何正收益，因此最终配置不做树更新推理；该结果也说明
-  当前资源的树搜索/文本对齐信号不足以直接作为 logits 先验。
-- 上游用 CLIP；本实现用论文指定的 BERT（本地离线缓存）。
-- 上游 CAE 实际只在一级节点做对比；本实现默认 `l1`，可选逐层。
-- 上游 CAE 额外加 LiftPool 正则；本实现不加（OpenCSLR CorrNet 用 MaxPool）。
-- 空间/时序网络复用 OpenCSLR CorrNet，与上游 CorrNet 结构不同；因此
-  **不支持上游 checkpoint 转换**，也不做官方权重一致性声明。
+- Upstream evaluation uses the original logits: the tree update is computed
+  during training but does not enter its loss or decoding. The default here is
+  the same. The `hst_paper_masked_phoenix2014` configuration is the
+  paper-semantics variant; it was run only on PHOENIX-2014 and is worse than
+  the raw baseline there.
+- Upstream uses CLIP; this implementation uses BERT, the paper's stated text
+  encoder.
+- Upstream CAE operates only at the first level; this implementation defaults
+  to `l1` and can optionally compare levels. It does not add upstream's
+  LiftPool regularizer (OpenCSLR CorrNet uses MaxPool).
+- The spatial/temporal network reuses OpenCSLR CorrNet and differs from the
+  upstream HST-CSLR network; upstream checkpoints therefore cannot be converted
+  and there is no official-weight consistency claim.
 
-## 5. 验证
+The earlier update-strength sweep on the epoch-40 PHOENIX-2014 checkpoint
+(found no positive gain from stronger additive/multiplicative tree priors) and
+the scoring-replay results are in the paper supplement, not in the main paper.
+They are diagnostics for this checkpoint and should not be generalized to all
+training configurations.
 
-```bash
-cd core
-python tests/test_hst.py
-# 既有回归
-python tests/test_checkpoint_compat.py
-python tests/test_decoder.py
-python tests/test_minimal_cpu.py
-python tests/test_stats_integration.py
-python tests/test_upstream_structure_alignment.py
-python tests/test_runtime_control.py
-python tests/test_training_control_integration.py
-```
+## 5. Verification, limits, and historical notes
 
-冒烟结果（fallback 描述、随机初始化、1 epoch、limit_len=32）：
-loss 有限、CAE 有限、checkpoint 保存/加载成功、推理不依赖标签；
-dev/test WER 为随机模型水平（100%），不作指标。
+Tests: run `PYTHONPATH=. python tests/test_hst.py` from `core/`, plus the other
+scripts in [../TESTS.md](../TESTS.md). The CPU tests check resource/update/CAE
+contracts and lightweight paths; they do not substitute for a GPU training run
+or prove the HST resource contents.
 
-## 6. 当前训练任务（先在 PHOENIX-2014 上调通）
+Limitations:
 
-| 数据集 | 状态 | GPU | PID（主进程） | 日志 |
-|---|---|---|---|---|
-| PHOENIX-2014（论文配方 + 修正文本特征） | 已完成 80 epoch，best epoch72 | — | — | `/sda/data/guozihang/work_dir/hst_paper_masked_phoenix2014/train_resume.log` |
-| PHOENIX-2014（论文语义 + lr1e-4） | 已暂停（epoch0 对照，checkpoint 保留） | — | — | `/sda/data/guozihang/work_dir/hst_paper_lr1e4_phoenix2014/train.log` |
-| PHOENIX-2014（旧论文配方） | 已停止（epoch67），best epoch60 | — | — | `/sda/data/guozihang/work_dir/hst_paper_phoenix2014/train.log` |
-| PHOENIX-2014（强初始化微调） | 已完成（20 epoch），best epoch18 | — | — | `/sda/data/guozihang/work_dir/hst_ft_phoenix2014/train.log` |
-| PHOENIX-2014（原始 logits 基线） | 已停止（epoch55），best epoch40 | — | — | `/sda/data/guozihang/work_dir/hst_phoenix2014/train_resume.log` |
-| PHOENIX-2014T（基线原始 logits） | 已完成 80 epoch，best epoch79 | — | — | `/sda/data/guozihang/work_dir/hst_base_phoenix2014t/train.log` |
-| CSL-Daily（基线原始 logits） | 已完成 80 epoch，best epoch74 | — | — | `/sda/data/guozihang/work_dir/hst_base_csldaily/train.log` |
+- The resource descriptions came from the upstream description CSV (local use
+  only; permission/licensing must be resolved before redistribution). One
+  CSL-Daily gloss has no description (upstream coverage 1999/2000), so its
+  tree membership is zero.
+- The four results are one seed each; no multi-seed variance is available.
+- There is no official HST-CSLR checkpoint in this snapshot and the upstream
+  Google Drive resources were unreachable. Official-checkpoint controls were
+  not run.
+- The full training environment is not completely locked, and a clean install
+  of the HST environment was not verified. The base `environment.yml` targets
+  Python 3.7 / CUDA 10.2; the recorded HST runs used Python 3.8.0 / PyTorch
+  1.12.1+cu116 / CUDA 11.6.
+- On 24 GB cards, batch 2 plus long clips can OOM in the CorrNet correlation
+  module; the recorded runs used `PYTORCH_CUDA_ALLOC_CONF=max_split_size_mb:128`
+  and selected GPUs deliberately.
+- The masked PHOENIX-2014 result (20.87 / 21.34) did not beat the raw HST-CSLR
+  baseline (19.39 / 19.94); no masked result was run on the other two datasets.
 
-**最终结果（best dev checkpoint）**
-
-| 数据集 | 配置 | dev WER | test WER | 最优 epoch |
-|---|---|---:|---:|---:|
-| PHOENIX-2014 | 原始 logits 基线 | **19.39** | **19.94** | 40 |
-| PHOENIX-2014T | 原始 logits 基线 | **18.89** | **20.38** | 79 |
-| CSL-Daily | 原始 logits 基线 | **26.81** | **26.19** | 74 |
-| PHOENIX-2014 | 论文 masked 配方 | 20.87 | 21.34 | 72 |
-
-样本覆盖：PH 540/629、PHT 519/642、CD 1077/1176（dev/test），0 skip / 0 fail。
-
-- **调整后的策略**：PHOENIX-2014 论文配方已完整跑完 80 epoch（复现对照）；
-  论文语义在 PH 上 best 为 dev 20.87 / test 21.34（epoch72），仍低于原始
-  logits 基线的 19.39/19.94，因此后续 PHOENIX-2014T / CSL-Daily 使用
-  已验证的原始 logits 配置。基线队列 PID 2052021。
-- **PHOENIX-2014T 完成**：best dev **18.89%**（epoch79）/ test **20.38%**；
-  总耗时 56h47m；无 NaN/OOM。
-- **CSL-Daily 完成**：best dev **26.81%**（epoch74）/ test **26.19%**；
-  总耗时 149h55m；仅 1 次单 batch NaN 跳过。基线队列于 2026-12-20
-  14:32:59 全部结束。
-- **当前最好结果（原始 logits 基线）**：dev **19.39%**（epoch40）/
-  test **19.94%**。
-- **CLIP 备选**：本机 CLIP ViT-L/14-336 的 `pytorch_model.bin` 是损坏/未完成
-  的 zip，无法加载；其它用户目录下的 CLIP 权重未获授权/不可验证，不使用。
-- **文本特征修正**：原资源把 BERT padding 位置也平均进节点文本，削弱树
-  搜索；已改为按 attention_mask 逐位置平均，重建
-  `core/resources/hst/phoenix2014_masked`（形状/词表 hash 校验通过）。
-- **论文语义训练轨迹**：修正 padding 后 epoch1 dev 从旧特征 84.71% 降到
-  74.66%；继续到 epoch5/10/11/12 后已开始反超基线（46.23/38.05/37.09/
-  37.22 vs 基线 44.55/41.41/39.62/37.53）。中途曾按“首 epoch 偏高”暂停，
-  复查轨迹后已从 epoch11 best 续训，不再仅凭首个 epoch 停止。
-- **当前结论**：旧论文变体 best 仍低于原始 logits 基线
-  （21.30 / 21.59 vs **19.39**）；masked 版本的早期轨迹更好，需继续到
-  epoch40/60/80 判断。若最终仍低于 19.39，再考虑 CLIP 文本特征或三级
-  leaf/α³。
-- **历史对照**：旧论文配方（未修 padding）best dev 21.30 / test 21.62；
-  强初始化微调 best dev 21.59 / test 21.56；均未超过原始 logits 基线。
-- **树先验消融（baseline checkpoint，仅 dev）**：乘性 scale
-  0/0.05/0.1/0.2/1.0 = 19.39/19.55/19.66/20.13/27.31%；加性 log-prior
-  scale 1.0/2.0 = 19.57/20.05%。当前树先验没有正收益。
-- **为什么顺序执行**：共享机械盘 `/dev/sdb` 上三个 memmap 训练并行时，
-  顺序读基准只有 9.1 MB/s，磁盘 io_ticks 接近 100%，GPU 利用率约 0%。
-  单训练时磁盘读约 78 MB/s、GPU 利用率约 90%，稳态约 41 min/epoch。
-- GPU0 已被其他用户 VLLM 占用，训练使用 GPU3；PHT / CSL-Daily 将沿用
-  最终选定的配置。
-- 资源是用上游描述 CSV 在本机离线构建的（见 §7 限制），未提交。
-
-## 7. 限制与待办
-
-- **描述来源**：实验用资源来自上游 description CSV（本机使用，未提交）。
-  正式发表前需确认许可或替换为自有描述；fallback 不具语义质量。
-- **CSL-Daily 1 个 gloss 无描述**（上游覆盖 1999/2000），其树隶属度为 0。
-- **训练显存**：CorrNet 相关性模块在 batch 2 + 长序列下会 OOM（24GB）；
-  需用 batch 1，或先实现长度上限/梯度检查点后再按论文 batch 2 训练。
-- **官方资源/权重**：上游 Google Drive 不可达且无许可，E0/E1（官方 checkpoint
-  对照）按计划标记为阻塞。
-- **PHOENIX-2014T / CSL-Daily**：资源与实验尚未构建（P1）。
-- **正式训练与 WER 表**：待用户确认描述来源与算力后执行。
+For the dated history of the work (including the old pre-final statuses that
+are superseded by this page), see `execution_log.md`. The dated
+`source_manifest.md` is the source for environment/resource inventory numbers;
+the paper supplement is the authoritative current description of the final
+runs, their coverage, and the controlled comparisons.

@@ -1,5 +1,9 @@
 # HST-CSLR 上游分析与集成方案（Phase 1）
 
+> **Historical design record (2026-12-05).** This is the Phase 1 analysis and
+> implementation plan, not a report of final runs. See [README.md](README.md)
+> for the final configurations, results, and limitations.
+
 **分析对象**：HST-SLR @ `c753d25f100df7835c75f5dbee871b6b819fa48e` + 论文 arXiv:2506.20947v1
 **目标仓库**：OpenCSLR @ `5535e2d`（分支 `feat/hst-cslr`）
 **日期**：2026-12-05
