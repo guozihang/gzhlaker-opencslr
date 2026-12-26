@@ -2,8 +2,9 @@
 
 This document is the ordered checklist for the WWW 2026 paper snapshot. It
 separates what was actually verified from what remains an unverified step. The
-code snapshot is the commit referenced by the manuscript on branch
-`feat/hst-cslr`; use `git rev-parse HEAD` to record the exact checkout.
+reported runs were produced at commit `173e4ec` on branch `feat/hst-cslr`; the
+branch also carries later documentation-only commits. Use `git rev-parse HEAD`
+to record the exact checkout.
 
 ## 1. Get the code
 

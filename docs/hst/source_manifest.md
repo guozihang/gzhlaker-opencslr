@@ -3,8 +3,9 @@
 > **Historical record (2026-12-05, Phase 0).** Resource inventories and
 > environment observations below are dated. They are not the current run
 > status; the final runs and their results are in
-> [README.md](README.md), and the paper supplement is authoritative for
-> reported numbers and coverage.
+> [README.md](README.md), whose section 3.1 lists the final Raw/Masked
+> recipes. The paper supplement is authoritative for reported numbers and
+> coverage.
 
 **核查日期**：2026-12-05
 **任务**：KR1.1 集成 Hierarchical Sub-action Tree (HST-CSLR)

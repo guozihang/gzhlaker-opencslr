@@ -2,8 +2,10 @@
 
 > **WWW 2026 paper snapshot.** This branch (`feat/hst-cslr`) is the code and
 > experiment record for the manuscript *OpenCSLR: An Open-Source Toolbox for
-> Continuous Sign Language Recognition*. The manuscript links to a fixed commit
-> on this branch. It is not the upstream OpenCSLR development branch.
+> Continuous Sign Language Recognition*. The manuscript links to this
+> repository; check out the `feat/hst-cslr` branch for the paper snapshot, whose
+> reported runs were produced at commit `173e4ec`. It is not the upstream
+> OpenCSLR development branch.
 >
 > - **This paper snapshot (code, configs, records):**
 >   <https://github.com/guozihang/gzhlaker-opencslr>
@@ -15,9 +17,10 @@
 
 A shared dictionary and training/evaluation pipeline, six CSLR recognizers, and
 two worked extensions: an HST-CSLR temporal module (CorrNet backbone) and a
-dataset adapter from PHOENIX-2014 to PHOENIX-2014T. The code is the version used
-for the paper's measurements; later clarifications are confined to this README
-and the documents under `docs/`.
+dataset adapter from PHOENIX-2014 to PHOENIX-2014T. The measured code is the
+version used for the paper's results; this documentation revision adds only a
+weight-free interface example (`core/example_temporal.py`) and clarifications
+in this README and under `docs/`.
 
 **Verified on this snapshot:** eight lightweight CPU test scripts pass in a
 fresh Python 3.12 environment (see [docs/TESTS.md](docs/TESTS.md)). The four
@@ -57,7 +60,13 @@ python main.py --config configs/exp.yaml --exp corrnet --phase test \
     --load-weights /path/to/corrnet_phoenix2014.pt \
     --device 0 --work-dir ./work_dir/corrnet_phoenix2014_eval
 
-# 5. Read the result files in the work directory:
+# 5. Train from scratch with the same entry point (one GPU shown).
+#    This is a command recipe, not a newly recorded paper run.
+python main.py --config configs/exp.yaml --exp corrnet --dataset phoenix2014 \
+    --phase train --device 0 --random-seed 0 \
+    --work-dir ./work_dir/corrnet_phoenix2014_train
+
+# 6. Read the result files in the work directory:
 #    experiment_result.json, experiment_result_{dev,test}.json,
 #    sample_statistics_{dev,test}.json
 ```
@@ -112,17 +121,26 @@ Notes and source details:
   [docs/PROTOCOLS.md](docs/PROTOCOLS.md) and
   [docs/hst/README.md](docs/hst/README.md).
 
-### Config entries used for the six models
+### Model Zoo: config entries for the six models
 
-| Method | Experiment section (`--exp`) | Default dataset in `exp.yaml` |
-|---|---|---|
-| SlowFast | `baseline` | PHOENIX-2014 (its feeder skips one dev and one test clip by default) |
-| TLP | `tlp` | CSL-Daily |
-| VAC+SMKD | `vac` | PHOENIX-2014 |
-| SEN | `sen` | PHOENIX-2014 |
-| CorrNet | `corrnet` | PHOENIX-2014 |
-| HST-CSLR (Raw) | `hst_phoenix2014`, `hst_base_phoenix2014t`, `hst_base_csldaily` | PHOENIX-2014, PHOENIX-2014T, CSL-Daily respectively |
-| HST-CSLR (Masked) | `hst_paper_masked_phoenix2014` | PHOENIX-2014 |
+Method labels follow the manuscript. VAC+SMKD is the combined configuration
+of VAC (Visual Alignment Constraint) and SMKD (Self-Mutual Distillation
+Learning), whose `--exp` entry is `vac`; it is not a result for VAC alone. The
+other full names are TLP (Temporal Lift Pooling), SEN (Self-Emphasizing
+Network), CorrNet (Continuous Sign Language Recognition with Correlation
+Network), SlowFast (Slowfast Network for Continuous Sign Language
+Recognition), and HST-CSLR (Hierarchical Sub-action Tree for Continuous Sign
+Language Recognition).
+
+| Method | Experiment section (`--exp`) | Default dataset in `exp.yaml` | Weight status |
+|---|---|---|---|
+| SlowFast | `baseline` | PHOENIX-2014 (its feeder skips one dev and one test clip by default) | upstream links below (3) |
+| TLP | `tlp` | CSL-Daily | upstream links below (3) |
+| VAC+SMKD | `vac` | PHOENIX-2014 | upstream links below (3) |
+| SEN | `sen` | PHOENIX-2014 | upstream links below (3) |
+| CorrNet | `corrnet` | PHOENIX-2014 | upstream links below (3) |
+| HST-CSLR (Raw) | `hst_phoenix2014`, `hst_base_phoenix2014t`, `hst_base_csldaily` | PHOENIX-2014, PHOENIX-2014T, CSL-Daily respectively | no released checkpoint; resources must be rebuilt |
+| HST-CSLR (Masked) | `hst_paper_masked_phoenix2014` | PHOENIX-2014 | no released checkpoint; resources must be rebuilt |
 
 Other `hst_*` experiment sections are development ablations, not part of the
 paper's reported table. For the historical methods the snapshot does not retain

@@ -78,11 +78,41 @@ The four final runs below use one seed per dataset. `--exp` values come from
 | CSL-Daily | Raw logits | `hst_base_csldaily` | `hst_csldaily` | 74 | 26.81 / 26.19 |
 | PHOENIX-2014 | Masked | `hst_paper_masked_phoenix2014` | `hst_paper_masked_phoenix2014` | 72 | 20.87 / 21.34 |
 
-Sample coverage for the raw runs was 540/629 (PHOENIX-2014), 519/642
-(PHOENIX-2014T), and 1,077/1,176 (CSL-Daily) on dev/test with zero skipped and
-zero failed samples. The signed test gaps versus the cited references are
+The four final runs covered all Dev/Test references: 540/629 for PHOENIX-2014
+(both Raw and Masked), 519/642 for PHOENIX-2014T (Raw), and 1,077/1,176 for
+CSL-Daily (Raw), with zero skipped and zero failed samples. The signed test
+gaps versus the cited references are
 +1.74, +1.28, −1.21, and +3.14 respectively. The full historical table with
 dev and test gaps and run records is in the supplement.
+
+### 3.1 Final-run Raw and Masked recipes
+
+The following table combines the final `exp.yaml`/`network.yaml` entries with
+the run records. The Masked row is **one complete PHOENIX-2014 recipe**, not a
+single-variable mask ablation.
+
+| Item | Raw | Masked |
+|---|---|---|
+| Reported rows | PHOENIX-2014, PHOENIX-2014T, CSL-Daily | PHOENIX-2014 only |
+| Sequence CTC and decoded logits | original classifier scores (`sequence_logits`) | tree-updated scores (`hst_updated_logits`) |
+| CAE contrastive loss | first tree level only (`hst_cae_mode: l1`) | first and second tree levels (`hst_cae_mode: paper`) |
+| BERT text features | original text features | rebuilt with padded positions masked; padded BERT positions are excluded when aggregating node features |
+| Initial learning rate / weight decay | 0.0001 / 0.0001 | 0.001 / 0.001 |
+| `hst_mask_padded_l2` | `true` | `true` |
+| `hst_update_mode` / `hst_update_scale` | `mul` / `1.0` | `mul` / `1.0` |
+| Shared settings | one 24 GB RTX 3090 per run, Adam, batch size 2, 80 epochs planned, learning rate ×0.2 at epochs 40 and 60, beam width 10 | same |
+
+`hst_mask_padded_l2` is enabled in **both** configurations, so it does not
+define the Masked variant. Sequence-CTC and decoder logits are switched
+together (`hst_ctc_on_updated` and `hst_decode_updated_logits`).
+Checkpoint selection uses the lowest Dev WER; the PHOENIX-2014 Raw run stopped
+after 55 epochs, and the recorded runs completed the 80-epoch plan otherwise.
+The PHOENIX-2014 Raw run resumed from an epoch-21 weight and changed the
+validation decoding input; candidate epochs before and after that switch are
+not the same decoding condition. See
+[`execution_log.md`](execution_log.md) for the dated record. There is one
+recorded seed (0) per result, and `set_seed` is called after model
+construction; these runs do not establish between-seed variance.
 
 Reported commands (use the matching `--exp` and output directory for each row):
 

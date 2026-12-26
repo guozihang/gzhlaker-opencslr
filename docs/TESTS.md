@@ -42,6 +42,21 @@ The same record notes 64 additional lightweight checks from an earlier audit in
 which only PyYAML was installed. Those checks are part of the same eight-script
 set listed above, not extra evidence about training.
 
+## Interface example check
+
+The lightweight module example described in
+[EXTENDING.md](EXTENDING.md#worked-module-example-a-causal-mean-in-the-temporal-container)
+is not part of the eight scripts above. It was run on 2026-12-26 from the
+repository root in the same reported CPU environment:
+
+```bash
+python core/example_temporal.py
+```
+
+It printed `CausalMean passed` and exited 0. The check uses PyTorch for a
+weight-free container call and an expected-output assertion; it is an
+interface check, not a training or WER result.
+
 ## What these tests do not verify
 
 - No GPU training, full forward/backward run, real weight loading, or WER

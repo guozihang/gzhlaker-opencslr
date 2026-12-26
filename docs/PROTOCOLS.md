@@ -62,6 +62,47 @@
   指向的 groundtruth STM(如 `./libs/slr_eval` + `phoenix2014-groundtruth`)
 - **口径**:所有实验走同一个 `EvaluationManager` 与同一份 groundtruth STM
 
+### 5.1 参考词数
+
+STM 每行前五个字段是句 ID、频道、说话人、起始时间和结束时间；第六个字段
+起才是参考转写。N 只统计这段转写，`1.79769e+308` 是结束时间，不是参考词。
+在 `core/libs/slr_eval/groundtruth/` 的六个评测划分上逐词计数为：
+
+| `--dataset` | split | utterances | N（reference glosses） | 含 `poss-` | 等于 `HABEN2` |
+|---|---|---:|---:|---:|---:|
+| `phoenix2014` | dev | 540 | 5,540 | 0 | 0 |
+| `phoenix2014` | test | 629 | 6,504 | 0 | 0 |
+| `phoenix2014-T` | dev | 519 | 3,748 | 11 | 2 |
+| `phoenix2014-T` | test | 642 | 4,264 | 7 | 2 |
+| `CSL-Daily` | dev | 1,077 | 8,173 | 0 | 0 |
+| `CSL-Daily` | test | 1,176 | 9,002 | 0 | 0 |
+
+### 5.2 默认评分与诊断评分
+
+**默认（归档）评分路径。** `EvaluationManager.preprocess_hyp` 在写出评分输入
+前执行一组固定的历史归一化规则。与本论文表 3 直接相关的两条是：假设词
+去掉 `poss-` 前缀（例如 `poss-EUCH` 变成 `EUCH`），以及把 `HABEN2` 映射为
+`HABEN`；参考转写保留这些区别。代码还做其他前缀清理、合并重复词等处理，
+以 `core/manager/evaluation_manager.py` 为准。已报告模型分数都使用这一默认
+路径，不能把参考转写回放得到的替换率直接当成模型 WER。
+
+**诊断评分。** 把 PHOENIX-2014T 参考转写本身作为假设，只关闭 `poss-` 去前缀
+和 `HABEN2` 映射这两条，并保持同一 CTM 写出器和评分配置，可作为归一化影响
+的对照：两条都开时 Dev/Test 为 0.35%/0.21%，都关时为 0；只关 `poss-` 为
+0.05%/0.05%，只关 `HABEN2` 映射为 0.29%/0.16%。该快照**没有**独立的
+diagnostic CLI 开关，这些数来自固定代码版本上的对照回放，不得混入模型结果
+表。
+
+### 5.3 模型分数的选择
+
+- 按最低 **Dev** WER 选择 checkpoint，报告同一权重在 Test 上的 WER；不要取
+  last-epoch 的 `experiment_result.json` 代替最佳权重结果。
+- 历史 HST Raw 三行在 seqCTC 和解码中都读取 original logits
+  (`hst_ctc_on_updated: false`, `hst_decode_updated_logits: false`)；Masked
+  PHOENIX-2014 行两者均为 `true`。两种配置的 `hst_mask_padded_l2` 都是
+  `true`，`hst_update_mode: mul`、`hst_update_scale: 1.0`。
+- 结果需同时记录所选 checkpoint 的 epoch、seed、评分模式与样本覆盖率。
+
 ## 6. 样本有效性
 
 每次评测记录总样本数、成功数、跳过数(数据缺失等)与失败数。
@@ -72,6 +113,32 @@
 
 跳过率只在同一份样本集内可比,因此跨模型比较时应确认各实验的
 `skipped_samples` / `failed_samples` 明细一致。
+
+### 6.1 每个划分的样本清单
+
+`<dataset>/{split}_info.npy` 里，PHOENIX 数据集的字典还带一个 `prefix`
+元数据键，它不是样本。以下为索引条目数 → 通过 loader 过滤后的样本数：
+
+| `--dataset` | split | 索引条目 → loader 有效样本 |
+|---|---|---:|
+| `phoenix2014` | train / dev / test | 5,672→5,671 / 541→540 / 630→629 |
+| `phoenix2014-T` | train / dev / test | 7,097→7,096 / 520→519 / 643→642 |
+| `CSL-Daily` | train / dev / test | 18,401→18,401 / 1,077→1,077 / 1,176→1,176 |
+
+**预设跳过。** `core/configs/exp.yaml` 的 `baseline`（SlowFast）在
+`feeder_args.skip_fileids` 预设排除 PHOENIX-2014 Dev 的
+`S004264_P0007_T00` 和 Test 的 `S002001_P0007_T00`。这是 feeder 的预设过滤，
+不是运行时失败。其他论文实验节没有这一预设；历史五行当时实际跳过的 ID 集
+没有完整留存，不能从当前配置倒推。
+
+**评测覆盖。** 四个最终 HST-CSLR 记录在三个数据集 Dev/Test 上均为零
+skipped、零 failed：PHOENIX-2014 540/629、PHOENIX-2014T 519/642、
+CSL-Daily 1,077/1,176。实际送评 ID 以 `sample_statistics_{split}.json` 的
+`successful_samples` 为准，应与 STM 中的句 ID 集合逐一核对；历史方法没有
+完整的逐样本统计。5% 的 `unprocessed_rate` 阈值只是框架的 invalid 容错线，
+**不是论文的完整覆盖标准**。论文的 HST 结果要求该划分的全部参考样本均成功
+评分（零 skip、零 fail）；未达到时必须标为不完整，不能拿 5% 阈值把缺失
+样本说成通过。
 
 ## 7. 结果落盘
 

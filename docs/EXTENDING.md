@@ -56,6 +56,28 @@ the CTC blank (1,116 classes) and left the training loop, data loader, and WER
 evaluator intact. Do not infer dataset names, sample counts, or vocabulary
 sizes from filenames: record them from the loaded dictionary and manifest.
 
+## Worked module example: a causal mean in the temporal container
+
+[`core/example_temporal.py`](../core/example_temporal.py) is a small,
+weight-free temporal module that follows the same batch-dictionary contract.
+It reads `Keys.PREDICTIONS` with time-major shape `T × B × D` and the valid
+lengths `Keys.FEAT_LEN`. For `t > 0` it writes the mean of `x[t]` and `x[t-1]`
+to `Keys.PREDICTIONS`; positions at or beyond each sample's valid length are
+zeroed. It returns the unchanged `Keys.FEAT_LEN`. In `build_corrnet`, pass the
+existing `conv1d`, `BiLSTM(args)`, `CausalMean()` and the existing `classifier`
+to one `Container`; do not instantiate a second copy of the learned blocks.
+
+From the repository root, the following must print `CausalMean passed` and
+exit 0 (no checkpoint or dataset is needed):
+
+```bash
+python core/example_temporal.py
+```
+
+This is an interface check, not a new reported model or a substitute for a
+GPU training run. The complete file, including its small expected-output
+assertion, is [`core/example_temporal.py`](../core/example_temporal.py).
+
 ## Tests and reporting
 
 - Run the CPU tests in [TESTS.md](TESTS.md) and record your interpreter/torch
